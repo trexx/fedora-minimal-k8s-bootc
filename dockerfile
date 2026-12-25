@@ -1,5 +1,5 @@
 # Begin with a standard bootc base image that is reused as a "builder" for the custom image.
-FROM quay.io/fedora/fedora-bootc:46@sha256:4e673654398a8e57d745be8e26c821da57f7087dd4d0163d62faf17dedeafee6 as builder
+FROM quay.io/fedora/fedora-bootc:46@sha256:f89aa372c90ebe14915149bf5028f83fdb276a311faba6486bbd46121a409cd8 as builder
 # Configure and override source RPM repositories, if necessary. This step is not required when building up from minimal unless referencing specific content views or target mirrored/snapshotted/pinned versions of content.
 # Add additional repositories to apply customizations to the image. However, referencing a custom manifest in this step is not currently supported without forking the code.
 # Build the root file system using the specified repositories and non-RPM content from the "builder" base image.
