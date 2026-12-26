@@ -96,7 +96,7 @@ Deliberate trade-offs, each documented where it is made:
   Network policy is Cilium's job.
 - `container_use_devices` is on, giving containers broad device access; needed for the Zigbee serial
   device (`selinux-booleans.service`).
-- `/` and therefore `/etc` are unencrypted, so the dropbear host keys are readable from the disk.
-  Everything secret lives in `/var` and `/data`, which are encrypted.
+- `/` and therefore `/etc` are unencrypted, so nothing secret belongs in `/etc`. The dropbear host
+  keys are in `/var/lib/dropbear`; everything else secret is in `/var` or `/data`, both encrypted.
 - Every boot needs the passphrase at the console. TPM2 auto-unlock is a possible later step and needs
   no initramfs work, since the unlock happens in the real root.
