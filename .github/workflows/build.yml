@@ -27,7 +27,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pinned: when ubuntu-latest moved to 26.04, rpm-ostree's systemd-sysusers step began failing
+    # with "Failed to open /etc/gshadow: Permission denied". 24.04 is the last release that worked.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       # The runner has no SELinux, so the container_runtime_t label build.sh uses locally means
