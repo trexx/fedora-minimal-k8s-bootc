@@ -81,8 +81,8 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
 
 - OS: `bootc upgrade` (or `bootc upgrade --check` first), then reboot. `bootc rollback` returns to the
   previous deployment. `/etc` and `/var` persist; everything else comes from the image.
-- Image: `./build.sh all` after changing anything here. For a new Fedora release bump `FEDORA` in
-  `build.sh`; it is passed into the Containerfile.
+- Image: `./build.sh all` after changing anything here. The Fedora release is
+  the digest-pinned `FROM` line in the `Containerfile`, which `build.sh` reads and Renovate updates.
 - k0s: set `K0S_VERSION`/`K0S_SHA256` in `customize.sh` from the release's `sha256sums.txt`, then
   `ETCD_VERSION`/`ETCD_SHA256` to what `k0s version --all` reports, from etcd's `SHA256SUMS`, and the
   two `v1.36` path components in `files/etc/yum.repos.d/cri-o.repo` to the new Kubernetes minor.
