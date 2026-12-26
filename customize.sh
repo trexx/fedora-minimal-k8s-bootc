@@ -12,10 +12,14 @@ set -xeuo pipefail
 # SHA256SUMS on the etcd one (k0s also ships a cosign .sig, which is not needed here).
 # etcdctl is pinned to the etcd version k0s actually embeds -- check "k0s version --all"
 # before bumping either, since a client newer than the server is a latent problem.
-K0S_VERSION="v1.36.3+k0s.0"
-K0S_SHA256="cb15600575b0257e23bb24a01703293e9666694b09636320ac4326fe6edde6f2"
-ETCD_VERSION="v3.6.14"
-ETCD_SHA256="ffe840ff9295808e88cce2794a18a5ac87f12a5203c8314d0bf6aa119b41bac5"
+#
+# Renovate updates the two K0S_ lines (.github/renovate.json matches them as written, so keep
+# them together). It does not touch etcdctl; the check below the downloads fails the build when
+# the two no longer match.
+K0S_VERSION="v1.36.8+k0s.0"
+K0S_SHA256="041774d77736910f151240ecfb66ddfe0606ddf438f0daecb2f64dd0cc78bbd3"
+ETCD_VERSION="v3.6.17"
+ETCD_SHA256="5c6365e03d0c81f605458f3f9a115f6daaebca08d1fb42d3ab0f1a38fd30909c"
 
 # The CRI-O repo has to land before the dnf transaction, so it is copied ahead of the rest
 # of the files/ tree (which must go down after dnf, to win over package-shipped config).
@@ -86,6 +90,13 @@ echo "${ETCD_SHA256}  /tmp/etcd.tar.gz" | sha256sum -c -
 tar -xzf /tmp/etcd.tar.gz -C /usr/bin --strip-components=1 --no-same-owner \
   "etcd-${ETCD_VERSION}-linux-amd64/etcdctl"
 rm -f /tmp/etcd.tar.gz
+
+# etcdctl has to match the etcd k0s embeds.
+embedded_etcd="v$(k0s version --all | sed -n 's/^etcd *: *//p')"
+if [ "$embedded_etcd" != "$ETCD_VERSION" ]; then
+  echo "k0s ${K0S_VERSION} embeds etcd ${embedded_etcd}, but ETCD_VERSION is ${ETCD_VERSION}" >&2
+  exit 1
+fi
 
 # Lay down the config tree. This runs after the dnf install so our files win over
 # anything a package ships at the same path. --no-preserve=ownership matters: the bind mount

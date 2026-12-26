@@ -83,9 +83,10 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
   previous deployment. `/etc` and `/var` persist; everything else comes from the image.
 - Image: `./build.sh all` after changing anything here. The Fedora release is
   the digest-pinned `FROM` line in the `Containerfile`, which `build.sh` reads and Renovate updates.
-- k0s: set `K0S_VERSION`/`K0S_SHA256` in `customize.sh` from the release's `sha256sums.txt`, then
-  `ETCD_VERSION`/`ETCD_SHA256` to what `k0s version --all` reports, from etcd's `SHA256SUMS`, and the
-  two `v1.36` path components in `files/etc/yum.repos.d/cri-o.repo` to the new Kubernetes minor.
+- k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged
+  automatically. If k0s moved to a new etcd, the build fails until `ETCD_VERSION`/`ETCD_SHA256` match
+  what `k0s version --all` reports (checksums from etcd's `SHA256SUMS`). For a new Kubernetes minor,
+  also change the two `v1.36` path components in `files/etc/yum.repos.d/cri-o.repo`.
 
 ## Accepted risks
 

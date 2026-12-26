@@ -3,5 +3,33 @@
   "extends": [
     "github>trexx/actions",
     "docker:enableMajor"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "k0s version and checksum in customize.sh",
+      "managerFilePatterns": [
+        "/^customize\\.sh$/"
+      ],
+      "matchStrings": [
+        "K0S_VERSION=\"(?<currentValue>[^\"]+)\"\\nK0S_SHA256=\"(?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "depNameTemplate": "k0sproject/k0s",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k0s\\.(?<build>\\d+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "k0s: patch and minor updates in separate PRs, always merged by hand",
+      "matchDepNames": [
+        "k0sproject/k0s"
+      ],
+      "automerge": false,
+      "separateMinorPatch": true,
+      "prBodyNotes": [
+        "If the build fails on the etcd check, update `ETCD_VERSION` and `ETCD_SHA256` in `customize.sh` to the etcd version k0s embeds. For a new Kubernetes minor, also update the two version paths in `files/etc/yum.repos.d/cri-o.repo`."
+      ]
+    }
   ]
 }
