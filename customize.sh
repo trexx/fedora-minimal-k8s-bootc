@@ -30,6 +30,8 @@ install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.r
 # Deliberately absent: systemd-timesyncd (no such package on F44 -- the binary ships in
 # systemd-udev), and containernetworking-plugins (Cilium supplies its own CNI binary).
 # util-linux is named explicitly because fstrim.timer lives there, not in util-linux-core.
+# tzdata and glibc-langpack-en are what the kickstart's timezone and lang lines need: without
+# them Anaconda silently leaves the host on UTC and C.UTF-8.
 #
 # nvme-cli rather than smartmontools: this box is NVMe-only, and smartmontools pulls
 # smartmontools-selinux via a rich dependency, which drags in policycoreutils-python-utils
@@ -58,6 +60,8 @@ dnf --setopt=install_weak_deps=False -y install \
   lvm2 \
   cryptsetup \
   tar \
+  tzdata \
+  glibc-langpack-en \
   util-linux
 
 # No initramfs regeneration. The base image's initramfs carries no lvm module, but / is a
@@ -88,6 +92,14 @@ rm -f /tmp/etcd.tar.gz
 # carries the host checkout's uid/gid (the build is rootful, so nothing remaps it), and a
 # plain "cp -a" would bake that into the image. Modes and timestamps are still preserved.
 cp -a --no-preserve=ownership /tmp/files/. /
+
+# The deployed root is read-only and immutable, so anything mounted or written under / at a
+# non-standard path needs a home in the image. /data is the mount point for the LV of the same
+# name; without it Anaconda crashes after it has already partitioned the disk. /opt/cni is
+# where CRI-O (at startup) and Cilium (its CNI plugin) write; files/usr/lib/tmpfiles.d/cni.conf
+# creates the writable directory behind the link.
+mkdir /data
+ln -s /var/opt/cni /opt/cni
 
 authselect select local --force
 

@@ -23,7 +23,7 @@ reboot --eject
 
 keyboard --vckeymap=gb --xlayouts='gb'
 lang en_GB.UTF-8
-timezone Europe/Copenhagen
+timezone Europe/Copenhagen --utc
 
 # The hostname doubles as the Kubernetes node name: k0s registers the node under it, and
 # changing it later means a new Node object. Set it here, before the first boot.
