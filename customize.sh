@@ -55,6 +55,9 @@ install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.r
 # perl-libs, python3-libs, hwdata and groff-base added ~80 MB. power-tuning.service writes
 # the same sysfs values with no dependencies at all -- see files/usr/libexec/power-tuning.
 #
+# intel-gpu-firmware is for pods that use the iGPU through /dev/dri. The kernel ships the i915
+# driver but not the GuC, HuC and DMC firmware it loads.
+#
 # lvm2 and cryptsetup serve the real root, not the initramfs: / is a plain partition (see the
 # kickstart in config.toml), while /var and /data are LVs inside a LUKS2 container that
 # systemd-cryptsetup unlocks and lvm2's udev rules activate after switch-root.
@@ -68,6 +71,7 @@ dnf --setopt=install_weak_deps=False -y install \
   dropbear \
   thermald \
   nvme-cli \
+  intel-gpu-firmware \
   authselect \
   policycoreutils \
   lvm2 \
