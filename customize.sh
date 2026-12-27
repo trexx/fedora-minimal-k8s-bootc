@@ -16,10 +16,10 @@ set -xeuo pipefail
 # Renovate updates the two K0S_ lines (.github/renovate.json matches them as written, so keep
 # them together). It does not touch etcdctl; the check below the downloads fails the build when
 # the two no longer match.
-K0S_VERSION="v1.36.8+k0s.0"
-K0S_SHA256="041774d77736910f151240ecfb66ddfe0606ddf438f0daecb2f64dd0cc78bbd3"
-ETCD_VERSION="v3.6.17"
-ETCD_SHA256="5c6365e03d0c81f605458f3f9a115f6daaebca08d1fb42d3ab0f1a38fd30909c"
+K0S_VERSION="v1.37.4+k0s.0"
+K0S_SHA256="db366ea4f8b0a36e1e55f64d76e5a42f2f33ac4c4e419e9811060ea420121cb4"
+ETCD_VERSION="v3.7.4"
+ETCD_SHA256="a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e"
 
 # Cilium cannot load its eBPF programs on kernel 7.4 or newer, which leaves pods without a
 # network, until it ships the fix for https://github.com/cilium/ebpf/issues/2152. Every build

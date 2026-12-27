@@ -8,7 +8,7 @@ Most of the reasoning lives as comments next to the thing it explains. This file
 
 ## What is on the image
 
-- Fedora bootc minimal plus CRI-O (upstream 1.36 stream, matching the Kubernetes k0s bundles) with
+- Fedora bootc minimal plus CRI-O (upstream 1.37 stream, matching the Kubernetes k0s bundles) with
   crun, k0s and etcdctl pinned by checksum, dropbear for SSH, systemd-networkd/resolved/timesyncd,
   thermald, nvme-cli, lvm2 and cryptsetup. [`customize.sh`](customize.sh) lists what is installed
   and, more importantly, what is deliberately not.
@@ -86,7 +86,7 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
 - k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged
   automatically. If k0s moved to a new etcd, the build fails until `ETCD_VERSION`/`ETCD_SHA256` match
   what `k0s version --all` reports (checksums from etcd's `SHA256SUMS`). For a new Kubernetes minor,
-  also change the two `v1.36` path components in `files/etc/yum.repos.d/cri-o.repo`.
+  also change the two `v1.37` path components in `files/etc/yum.repos.d/cri-o.repo`.
 
 ## Accepted risks
 
