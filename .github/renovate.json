@@ -17,6 +17,18 @@
       "depNameTemplate": "k0sproject/k0s",
       "datasourceTemplate": "github-release-attachments",
       "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k0s\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Newest released Fedora. Raises the allowedVersions cap on the base image, in this file",
+      "managerFilePatterns": [
+        "/^\\.github/renovate\\.json$/"
+      ],
+      "matchStrings": [
+        "\"allowedVersions\": \"<=(?<currentValue>\\d+)\""
+      ],
+      "depNameTemplate": "fedora",
+      "datasourceTemplate": "endoflife-date"
     }
   ],
   "packageRules": [
@@ -30,6 +42,30 @@
       "prBodyNotes": [
         "If the build fails on the etcd check, update `ETCD_VERSION` and `ETCD_SHA256` in `customize.sh` to the etcd version k0s embeds. For a new Kubernetes minor, also update the two version paths in `files/etc/yum.repos.d/cri-o.repo`."
       ]
+    },
+    {
+      "description": "Base image: released Fedora versions only. The registry also tags the development version with a number. Updates within a version merge themselves; a new version is merged by hand",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/fedora/fedora-bootc"
+      ],
+      "allowedVersions": "<=45",
+      "major": {
+        "automerge": false
+      }
+    },
+    {
+      "description": "The cap above: raise it once the new Fedora is out, after which the base image update is offered",
+      "matchDatasources": [
+        "endoflife-date"
+      ],
+      "matchPackageNames": [
+        "fedora"
+      ],
+      "minimumReleaseAge": "1 day",
+      "automerge": true
     }
   ]
 }

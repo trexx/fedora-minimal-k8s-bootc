@@ -83,6 +83,9 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
   previous deployment. `/etc` and `/var` persist; everything else comes from the image.
 - Image: `./build.sh all` after changing anything here. The Fedora release is
   the digest-pinned `FROM` line in the `Containerfile`, which `build.sh` reads and Renovate updates.
+  Renovate merges new builds of the same Fedora version by itself. It offers a new version only once
+  that version is released: it first raises the `allowedVersions` cap in `.github/renovate.json`, then
+  opens a PR for the image, which is merged by hand.
 - k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged
   automatically. If k0s moved to a new etcd, the build fails until `ETCD_VERSION`/`ETCD_SHA256` match
   what `k0s version --all` reports (checksums from etcd's `SHA256SUMS`). For a new Kubernetes minor,
