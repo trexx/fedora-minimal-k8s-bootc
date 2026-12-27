@@ -55,7 +55,6 @@ dnf --setopt=install_weak_deps=False -y install \
   crun \
   systemd-networkd \
   systemd-resolved \
-  systemd-oomd-defaults \
   dropbear \
   thermald \
   nvme-cli \
@@ -121,6 +120,10 @@ authselect select local --force
 # Headless server: nothing should ever suspend it.
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 
+# No systemd-oomd: it kills whole units under memory pressure, and k0s and CRI-O are units like
+# any other. The kubelet evicts pods instead. Masked because Fedora's presets enable both.
+systemctl mask systemd-oomd.service systemd-oomd.socket
+
 systemctl enable \
   crio.service \
   k0scontroller.service \
@@ -133,7 +136,6 @@ systemctl enable \
   power-tuning.service \
   thermald.service \
   nvme-health.timer \
-  systemd-oomd.service \
   fstrim.timer \
   dropbear.service
 
