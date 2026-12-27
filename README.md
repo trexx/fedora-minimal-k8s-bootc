@@ -50,7 +50,7 @@ needs the real SSH key and produces a 2 GB file.
 ## Install
 
 [`config.toml`](config.toml) carries the kickstart: UK keyboard, `en_GB`, Copenhagen time, hostname
-`k0s`, root locked with key-only SSH, and this layout on `nvme0n1`:
+`snake`, root locked with key-only SSH, and this layout on `nvme0n1`:
 
 ```
 /boot/efi   600M   plain

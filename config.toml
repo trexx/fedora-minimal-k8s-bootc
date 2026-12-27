@@ -27,7 +27,7 @@ timezone Europe/Copenhagen --utc
 
 # The hostname doubles as the Kubernetes node name: k0s registers the node under it, and
 # changing it later means a new Node object. Set it here, before the first boot.
-network --hostname=k0s
+network --hostname=snake
 
 # No "ostreecontainer" line, deliberately. bootc-image-builder prepends its own base kickstart
 # (%include /run/install/repo/osbuild-base.ks), which installs the image embedded in the ISO
