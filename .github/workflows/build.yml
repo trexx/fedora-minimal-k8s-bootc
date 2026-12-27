@@ -1,7 +1,7 @@
 name: Build image
 
 # Builds the bootc image exactly the way build.sh does locally, so CI and hand builds cannot
-# drift. Pull requests build, lint and rechunk but never push. Merges to master and the weekly
+# drift. Pull requests build, lint and rechunk but never push. Merges to main and the weekly
 # schedule publish :chunked, the tag the installed host upgrades from, so "bootc upgrade" on
 # the host keeps receiving Fedora updates without anyone running a build by hand.
 #
@@ -12,7 +12,7 @@ name: Build image
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [main]
   schedule:
     - cron: '0 4 * * 0'   # Sunday 04:00 UTC
   workflow_dispatch:
