@@ -21,6 +21,16 @@ K0S_SHA256="041774d77736910f151240ecfb66ddfe0606ddf438f0daecb2f64dd0cc78bbd3"
 ETCD_VERSION="v3.6.17"
 ETCD_SHA256="5c6365e03d0c81f605458f3f9a115f6daaebca08d1fb42d3ab0f1a38fd30909c"
 
+# Cilium cannot load its eBPF programs on kernel 7.4 or newer, which leaves pods without a
+# network, until it ships the fix for https://github.com/cilium/ebpf/issues/2152. Every build
+# installs Fedora's newest kernel, whatever base image digest is pinned, so stop here rather
+# than find out on the host. Remove this once the Cilium in use has the fix.
+kernel="$(rpm -q --qf '%{VERSION}' kernel-core)"
+if printf '%s\n' 7.4 "$kernel" | sort -VC; then
+  echo "kernel ${kernel} is 7.4 or newer, which Cilium does not support yet (cilium/ebpf#2152)" >&2
+  exit 1
+fi
+
 # The CRI-O repo has to land before the dnf transaction, so it is copied ahead of the rest
 # of the files/ tree (which must go down after dnf, to win over package-shipped config).
 # The later "cp -a" re-copies it harmlessly.
