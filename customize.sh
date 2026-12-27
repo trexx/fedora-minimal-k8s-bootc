@@ -36,6 +36,13 @@ fi
 # The later "cp -a" re-copies it harmlessly.
 install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.repo
 
+# CRI-O follows k0s: both have to be on the same Kubernetes minor, so the repo file takes its
+# stream (v1.37 for k0s v1.37.4+k0s.0) from this dnf variable instead of naming one itself.
+k8s_stream="${K0S_VERSION%%+*}"
+k8s_stream="${k8s_stream%.*}"
+mkdir -p /etc/dnf/vars
+echo "$k8s_stream" > /etc/dnf/vars/k8s_stream
+
 # Install required packages for our custom bootc image.
 # Note that using a minimal manifest means we need to add critical components specific to our
 # use case and environment. For example, install networking and SSH - not every use case will
@@ -80,6 +87,14 @@ dnf --setopt=install_weak_deps=False -y install \
   tzdata \
   glibc-langpack-en \
   util-linux
+
+# Fedora has a much older cri-o of its own, which dnf falls back to if the upstream repo cannot
+# be reached.
+crio_version="$(rpm -q --qf '%{VERSION}' cri-o)"
+if [ "v${crio_version%.*}" != "$k8s_stream" ]; then
+  echo "cri-o ${crio_version} does not match k0s ${K0S_VERSION}" >&2
+  exit 1
+fi
 
 # No initramfs regeneration. The base image's initramfs carries no lvm module, but / is a
 # plain xfs partition (see the kickstart in config.toml), which it boots as-is; the LUKS

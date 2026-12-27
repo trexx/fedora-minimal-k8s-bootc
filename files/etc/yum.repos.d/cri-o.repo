@@ -1,12 +1,11 @@
-# Upstream CRI-O, pinned to the stream matching the Kubernetes version k0s bundles.
+# Upstream CRI-O, from the stream matching the Kubernetes version k0s bundles.
 # Fedora's own cri-o lags several minors behind, outside the skew upstream supports. Version
 # ordering does the selection: the newer build here wins, so no priority or exclude is needed.
 #
-# Bump the two v1.37 path components in lockstep whenever k0s moves to a new Kubernetes
-# minor, otherwise this silently pins cri-o to an increasingly old stream.
+# customize.sh sets $k8s_stream (/etc/dnf/vars/k8s_stream) from K0S_VERSION.
 [cri-o]
 name=CRI-O
-baseurl=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v1.37/rpm/
+baseurl=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/$k8s_stream/rpm/
 enabled=1
 gpgcheck=1
-gpgkey=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v1.37/rpm/repodata/repomd.xml.key
+gpgkey=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/$k8s_stream/rpm/repodata/repomd.xml.key

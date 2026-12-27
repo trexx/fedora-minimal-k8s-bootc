@@ -40,7 +40,7 @@
       "automerge": false,
       "separateMinorPatch": true,
       "prBodyNotes": [
-        "If the build fails on the etcd check, update `ETCD_VERSION` and `ETCD_SHA256` in `customize.sh` to the etcd version k0s embeds. For a new Kubernetes minor, also update the two version paths in `files/etc/yum.repos.d/cri-o.repo`."
+        "If the build fails on the etcd check, update `ETCD_VERSION` and `ETCD_SHA256` in `customize.sh` to the etcd version k0s embeds. CRI-O follows k0s by itself; a new Kubernetes minor fails the build until CRI-O has published the same one."
       ]
     },
     {
