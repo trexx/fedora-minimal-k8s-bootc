@@ -41,7 +41,7 @@ Prerequisites: rootful podman (every step runs under `sudo`), `/dev/fuse`, and a
 ### CI
 
 `.github/workflows/build.yml` runs `build.sh` on GitHub's hosted runner. Pull requests build, lint
-and rechunk without pushing; merges to `main` and a weekly schedule (Sunday 04:00 UTC) publish
+and rechunk without pushing; merges to `main` and a daily schedule (12:40 UTC) publish
 `:chunked`, so `bootc upgrade` on the host keeps receiving Fedora updates without a manual build.
 Publishing needs a one-time grant: in the `fedora-minimal-bootc` package's settings, under "Manage
 Actions access", add this repository with the Write role. `./build.sh iso` stays manual, since it
@@ -82,8 +82,9 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
 - OS: `bootc upgrade` (or `bootc upgrade --check` first), then reboot. `bootc rollback` returns to the
   previous deployment. `/etc` and `/var` persist; everything else comes from the image.
 - Image: `./build.sh all` after changing anything here. The Fedora release is
-  the digest-pinned `FROM` line in the `Containerfile`, which `build.sh` reads and Renovate updates.
-  Renovate merges new builds of the same Fedora version by itself. It offers a new version only once
+  the `FROM` line in the `Containerfile`, which `build.sh` reads. It follows Fedora's tag, because
+  Fedora deletes each day's image when it publishes the next. The daily build picks up the current
+  one and prints its digest. Renovate offers a new Fedora version only once
   that version is released: it first raises the `allowedVersions` cap in `.github/renovate.json`, then
   opens a PR for the image, which is merged by hand.
 - k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged

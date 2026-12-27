@@ -23,7 +23,7 @@ ETCD_SHA256="a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e"
 
 # Cilium cannot load its eBPF programs on kernel 7.4 or newer, which leaves pods without a
 # network, until it ships the fix for https://github.com/cilium/ebpf/issues/2152. Every build
-# installs Fedora's newest kernel, whatever base image digest is pinned, so stop here rather
+# installs Fedora's newest kernel, whatever the base image contains, so stop here rather
 # than find out on the host. Remove this once the Cilium in use has the fix.
 kernel="$(rpm -q --qf '%{VERSION}' kernel-core)"
 if printf '%s\n' 7.4 "$kernel" | sort -VC; then

@@ -1,7 +1,8 @@
 # Begin with a standard bootc base image that is reused as a "builder" for the custom image.
 # This line is the only place the Fedora release is set: build.sh reads it from here, and Renovate
-# keeps the digest current.
-FROM quay.io/fedora/fedora-bootc:45@sha256:b25dac4894531cdf0df799ad88ae56d595318db2667e9ee6cdeed55361159a0f AS builder
+# offers the next release. It has no digest because Fedora replaces this image every day and deletes
+# the previous one, so a pinned build would stop working within a day.
+FROM quay.io/fedora/fedora-bootc:45 AS builder
 # Configure and override source RPM repositories, if necessary. This step is not required when building up from minimal unless referencing specific content views or target mirrored/snapshotted/pinned versions of content.
 # Add additional repositories to apply customizations to the image. However, referencing a custom manifest in this step is not currently supported without forking the code.
 # Build the root file system using the specified repositories and non-RPM content from the "builder" base image.

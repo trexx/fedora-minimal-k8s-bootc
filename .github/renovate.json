@@ -44,7 +44,7 @@
       ]
     },
     {
-      "description": "Base image: released Fedora versions only. The registry also tags the development version with a number. Updates within a version merge themselves; a new version is merged by hand",
+      "description": "Base image: released Fedora versions only, merged by hand. The registry also tags the development version with a number. Not pinned, because Fedora deletes each day's image when it publishes the next",
       "matchDatasources": [
         "docker"
       ],
@@ -52,6 +52,7 @@
         "quay.io/fedora/fedora-bootc"
       ],
       "allowedVersions": "<=45",
+      "pinDigests": false,
       "major": {
         "automerge": false
       }

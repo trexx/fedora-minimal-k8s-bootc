@@ -17,7 +17,7 @@ BIB="quay.io/centos-bootc/bootc-image-builder:latest"
 
 cd "$(dirname "$0")"
 
-# The pinned Fedora base, taken from the Containerfile so the two cannot drift.
+# The Fedora base, taken from the Containerfile so the two cannot drift.
 BASE="$(sed -n 's/^FROM \([^ ]*\) AS builder$/\1/p' Containerfile)"
 [ -n "$BASE" ] || { echo "no builder base image found in Containerfile" >&2; exit 1; }
 
@@ -27,13 +27,16 @@ tty=()
 [ -t 0 ] && tty=(-it)
 
 build() {
-  # The base is pinned by digest. On a machine with a build cache, a new digest is also what makes
-  # the package install rerun; CI starts without a cache, so it picks up Fedora updates every time.
+  # --pull=newer fetches the current base. On a machine with a build cache, a new base is also what
+  # makes the package install rerun; CI starts without a cache, so it picks up Fedora updates every
+  # time.
   # The SELinux label lets the builder stage run rpm-ostree under the host's policy. It means
   # nothing on a host without SELinux, such as the GitHub runner, where CI sets label=disable.
   sudo podman build --pull=newer \
     --cap-add=all --security-opt="${PODMAN_SECURITY_OPT:-label=type:container_runtime_t}" --device /dev/fuse \
     -t "${IMAGE}:latest" .
+  # The tag moves daily, so record which base this build used.
+  echo "Built from $(sudo podman image inspect --format '{{index .RepoDigests 0}}' "${BASE}")"
 }
 
 rechunk() {
