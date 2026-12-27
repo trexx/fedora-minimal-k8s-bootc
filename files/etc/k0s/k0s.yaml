@@ -7,6 +7,9 @@ spec:
     - name: crio-cgroup-systemd
       values:
         cgroupDriver: systemd
+        # Remove images no pod has used for a week. By default the kubelet waits until the disk is
+        # 85% full, and images share /var with etcd.
+        imageMaximumGCAge: 168h
   api:
     # Extra SAN for the API server certificate. The host takes its address by DHCP
     # (files/usr/lib/systemd/network/89-ethernet.network), so this has to be a reservation
