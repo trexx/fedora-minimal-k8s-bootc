@@ -58,7 +58,8 @@ needs the real SSH key and produces a 2 GB file.
 /           20G    plain, unencrypted: holds only the public OS image
 LUKS2 container, one passphrase -> VG "fedora"
   /var      200G   container storage, /var/lib/k0s (etcd), journal
-  /data     rest   host-provisioned PVC storage
+  /data     1T     host-provisioned PVC storage
+  free      rest   grow /data with: lvextend -r -L +100G fedora/data
 ```
 
 Replace the placeholder SSH key in `config.toml` before building an ISO. The ISO installs the image

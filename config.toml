@@ -50,7 +50,10 @@ network --hostname=snake
 #
 #   /      20G  -- ostree keeps the current and previous deployment plus staging space
 #   /var  200G  -- container graphroot, /var/lib/k0s (etcd), journal
-#   /data rest  -- host-provisioned PVC storage
+#   /data   1T  -- host-provisioned PVC storage; the rest on a smaller disk
+#
+# Whatever is left stays free in the VG, because XFS can grow but not shrink. Use it for a larger
+# /data or for other logical volumes.
 #
 # --passphrase is intentionally omitted so Anaconda prompts during the interactive install.
 # Do not hardcode one here; this file is in version control.
@@ -64,7 +67,7 @@ part pv.01 --fstype=lvmpv --ondisk=nvme0n1 --size=1 --grow --encrypted --luks-ve
 
 volgroup fedora pv.01
 logvol /var --vgname=fedora --name=var --fstype=xfs --size=204800
-logvol /data --vgname=fedora --name=data --fstype=xfs --size=1 --grow
+logvol /data --vgname=fedora --name=data --fstype=xfs --size=1 --grow --maxsize=1048576
 
 # Root has no password: access is by key over dropbear, which reads ~/.ssh/authorized_keys
 # the same way OpenSSH does. REPLACE THE KEY BELOW BEFORE BUILDING AN ISO -- with the
