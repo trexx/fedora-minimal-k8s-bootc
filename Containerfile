@@ -1,5 +1,8 @@
 # Begin with a standard bootc base image that is reused as a "builder" for the custom image.
-FROM quay.io/fedora/fedora-bootc:46@sha256:47b6f268c13dca36f6efa29eae0aaceff21657392b506cdef16132d6fd6d69cc as builder
+# This line is the only place the Fedora release is set: build.sh reads it from here, and Renovate
+# offers the next release. It has no digest because Fedora replaces this image every day and deletes
+# the previous one, so a pinned build would stop working within a day.
+FROM quay.io/fedora/fedora-bootc:45 AS builder
 # Configure and override source RPM repositories, if necessary. This step is not required when building up from minimal unless referencing specific content views or target mirrored/snapshotted/pinned versions of content.
 # Add additional repositories to apply customizations to the image. However, referencing a custom manifest in this step is not currently supported without forking the code.
 # Build the root file system using the specified repositories and non-RPM content from the "builder" base image.
@@ -25,6 +28,8 @@ RUN --mount=type=bind,source=customize.sh,target=/tmp/customize.sh \
 # Define required labels for this bootc image to be recognized as such.
 LABEL containers.bootc 1
 LABEL ostree.bootable 1
+# Links the ghcr.io package to this repository.
+LABEL org.opencontainers.image.source="https://github.com/trexx/fedora-minimal-k8s-bootc"
 # https://pagure.io/fedora-kiwi-descriptions/pull-request/52
 ENV container=oci
 # Optional labels that only apply when running this image as a container. These keep the default entry point running under systemd.

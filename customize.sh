@@ -1,25 +1,47 @@
 #!/usr/bin/env bash
 # Customizations applied to the fedora-minimal bootc image.
-# Invoked from the dockerfile via a bind mount, so this script is never part of the
+# Invoked from the Containerfile via a bind mount, so this script is never part of the
 # built image and does not need cleaning up afterwards. The config it installs lives
 # in the files/ tree, bind-mounted alongside it at /tmp/files.
 
 # Set pipefail to display failures within the script and avoid false-positive successful builds.
 set -xeuo pipefail
 
-# Pinned third-party binaries. k0s publishes a cosign .sig rather than a .sha256, so the
-# digest below was computed from the release asset and verified to report v1.36.3+k0s.0.
+# Pinned third-party binaries. When bumping, take the digests from the upstream checksum
+# files rather than computing them locally: sha256sums.txt on the k0s release page and
+# SHA256SUMS on the etcd one (k0s also ships a cosign .sig, which is not needed here).
 # etcdctl is pinned to the etcd version k0s actually embeds -- check "k0s version --all"
 # before bumping either, since a client newer than the server is a latent problem.
-K0S_VERSION="v1.36.3+k0s.0"
-K0S_SHA256="cb15600575b0257e23bb24a01703293e9666694b09636320ac4326fe6edde6f2"
-ETCD_VERSION="v3.6.14"
-ETCD_SHA256="ffe840ff9295808e88cce2794a18a5ac87f12a5203c8314d0bf6aa119b41bac5"
+#
+# Renovate updates the two K0S_ lines (.github/renovate.json matches them as written, so keep
+# them together). It does not touch etcdctl; the check below the downloads fails the build when
+# the two no longer match.
+K0S_VERSION="v1.37.4+k0s.0"
+K0S_SHA256="db366ea4f8b0a36e1e55f64d76e5a42f2f33ac4c4e419e9811060ea420121cb4"
+ETCD_VERSION="v3.7.4"
+ETCD_SHA256="a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e"
+
+# Cilium cannot load its eBPF programs on kernel 7.4 or newer, which leaves pods without a
+# network, until it ships the fix for https://github.com/cilium/ebpf/issues/2152. Every build
+# installs Fedora's newest kernel, whatever the base image contains, so stop here rather
+# than find out on the host. Remove this once the Cilium in use has the fix.
+kernel="$(rpm -q --qf '%{VERSION}' kernel-core)"
+if printf '%s\n' 7.4 "$kernel" | sort -VC; then
+  echo "kernel ${kernel} is 7.4 or newer, which Cilium does not support yet (cilium/ebpf#2152)" >&2
+  exit 1
+fi
 
 # The CRI-O repo has to land before the dnf transaction, so it is copied ahead of the rest
 # of the files/ tree (which must go down after dnf, to win over package-shipped config).
 # The later "cp -a" re-copies it harmlessly.
 install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.repo
+
+# CRI-O follows k0s: both have to be on the same Kubernetes minor, so the repo file takes its
+# stream (v1.37 for k0s v1.37.4+k0s.0) from this dnf variable instead of naming one itself.
+k8s_stream="${K0S_VERSION%%+*}"
+k8s_stream="${k8s_stream%.*}"
+mkdir -p /etc/dnf/vars
+echo "$k8s_stream" > /etc/dnf/vars/k8s_stream
 
 # Install required packages for our custom bootc image.
 # Note that using a minimal manifest means we need to add critical components specific to our
@@ -29,6 +51,8 @@ install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.r
 # Deliberately absent: systemd-timesyncd (no such package on F44 -- the binary ships in
 # systemd-udev), and containernetworking-plugins (Cilium supplies its own CNI binary).
 # util-linux is named explicitly because fstrim.timer lives there, not in util-linux-core.
+# tzdata and glibc-langpack-en are what the kickstart's timezone and lang lines need: without
+# them Anaconda silently leaves the host on UTC and C.UTF-8.
 #
 # nvme-cli rather than smartmontools: this box is NVMe-only, and smartmontools pulls
 # smartmontools-selinux via a rich dependency, which drags in policycoreutils-python-utils
@@ -37,6 +61,13 @@ install -D -m0644 /tmp/files/etc/yum.repos.d/cri-o.repo /etc/yum.repos.d/cri-o.r
 # No tlp either: it is Perl and requires usbutils, which requires python3, so between them
 # perl-libs, python3-libs, hwdata and groff-base added ~80 MB. power-tuning.service writes
 # the same sysfs values with no dependencies at all -- see files/usr/libexec/power-tuning.
+#
+# intel-gpu-firmware is for pods that use the iGPU through /dev/dri. The kernel ships the i915
+# driver but not the GuC, HuC and DMC firmware it loads.
+#
+# lvm2 and cryptsetup serve the real root, not the initramfs: / is a plain partition (see the
+# kickstart in config.toml), while /var and /data are LVs inside a LUKS2 container that
+# systemd-cryptsetup unlocks and lvm2's udev rules activate after switch-root.
 dnf --setopt=install_weak_deps=False -y install \
   curl \
   vim-minimal \
@@ -44,62 +75,34 @@ dnf --setopt=install_weak_deps=False -y install \
   crun \
   systemd-networkd \
   systemd-resolved \
-  systemd-oomd-defaults \
   dropbear \
   thermald \
   nvme-cli \
+  intel-gpu-firmware \
   authselect \
   policycoreutils \
   lvm2 \
   cryptsetup \
   tar \
+  tzdata \
+  glibc-langpack-en \
   util-linux
 
-# Regenerate the initramfs now that lvm2 and cryptsetup are installed.
-#
-# The base image builds its initramfs in the builder stage, before this script runs, so the
-# shipped one has "dm" and "crypt" but no "lvm" module -- it cannot activate the logical
-# volumes the kickstart puts / , /var and /data on, and bootc ships the image's initramfs
-# as-is. Without this the install drops to a dracut emergency shell.
-#
-# "--add ostree" mirrors what the base build does; regenerating without it breaks ostree
-# boot. lvm and crypt are named explicitly rather than left to autodetection so that a
-# future base change cannot quietly drop them again.
-kver=$(cd /usr/lib/modules && echo *)
-if [ ! -d "/usr/lib/modules/${kver}" ]; then
-  echo "Could not determine a single kernel version in /usr/lib/modules: ${kver}" >&2
+# Fedora has a much older cri-o of its own, which dnf falls back to if the upstream repo cannot
+# be reached.
+crio_version="$(rpm -q --qf '%{VERSION}' cri-o)"
+if [ "v${crio_version%.*}" != "$k8s_stream" ]; then
+  echo "cri-o ${crio_version} does not match k0s ${K0S_VERSION}" >&2
   exit 1
 fi
-# dracut-install tries to copy /root, which in a bootc image is a symlink to /var/roothome
-# -- a path that only exists at runtime, so the symlink dangles here and dracut errors out.
-# Provide it for the duration of the run, then remove it: /var content is per-machine and
-# the bootc linter rejects it in the image.
-mkdir -p /var/roothome
-dracut --force --reproducible --no-hostonly --kver "${kver}" \
-  --add ostree --add lvm --add crypt \
-  "/usr/lib/modules/${kver}/initramfs.img"
-rm -rf /var/roothome
 
-# dracut can report module-level failures and still exit 0, so confirm the result rather
-# than trusting the exit status. An initramfs without LVM cannot activate the root LV, and
-# that failure would only surface as an unbootable machine after a reinstall.
-#
-# lsinitrd prints the module list correctly but exits non-zero. Piping it into "grep -q"
-# under "set -o pipefail" therefore reports failure even when the module is present, and a
-# bare "$(...)" capture would abort the script under "set -e" -- hence "|| true", with the
-# result judged on content. Matching uses a here-string so no pipeline is involved at all.
-initramfs_mods=$(lsinitrd -m "/usr/lib/modules/${kver}/initramfs.img" 2>/dev/null || true)
-if [ -z "${initramfs_mods}" ]; then
-  echo "Could not read the dracut module list from the regenerated initramfs." >&2
-  exit 1
-fi
-for mod in lvm crypt ostree; do
-  if ! grep -qx "$mod" <<<"$initramfs_mods"; then
-    echo "Regenerated initramfs is missing the '${mod}' dracut module." >&2
-    printf '%s\n' "$initramfs_mods" >&2
-    exit 1
-  fi
-done
+# No initramfs regeneration. The base image's initramfs carries no lvm module, but / is a
+# plain xfs partition (see the kickstart in config.toml), which it boots as-is; the LUKS
+# container holding /var and /data is unlocked by systemd-cryptsetup and activated by lvm2's
+# udev rules in the real root. Should / ever move back onto LVM or LUKS, dracut has to be
+# re-run here with "--add ostree --add lvm --add crypt" (bootc ships the image's initramfs
+# unchanged), and the result checked with lsinitrd, since dracut can drop a module and still
+# exit 0.
 
 # Fetch k0s and etcdctl into /usr/bin. The upstream installer drops them in /usr/local/bin,
 # which on bootc is a symlink to /var/usrlocal -- writable and persistent, but outside image
@@ -116,9 +119,26 @@ tar -xzf /tmp/etcd.tar.gz -C /usr/bin --strip-components=1 --no-same-owner \
   "etcd-${ETCD_VERSION}-linux-amd64/etcdctl"
 rm -f /tmp/etcd.tar.gz
 
+# etcdctl has to match the etcd k0s embeds.
+embedded_etcd="v$(k0s version --all | sed -n 's/^etcd *: *//p')"
+if [ "$embedded_etcd" != "$ETCD_VERSION" ]; then
+  echo "k0s ${K0S_VERSION} embeds etcd ${embedded_etcd}, but ETCD_VERSION is ${ETCD_VERSION}" >&2
+  exit 1
+fi
+
 # Lay down the config tree. This runs after the dnf install so our files win over
-# anything a package ships at the same path.
-cp -a /tmp/files/. /
+# anything a package ships at the same path. --no-preserve=ownership matters: the bind mount
+# carries the host checkout's uid/gid (the build is rootful, so nothing remaps it), and a
+# plain "cp -a" would bake that into the image. Modes and timestamps are still preserved.
+cp -a --no-preserve=ownership /tmp/files/. /
+
+# The deployed root is read-only and immutable, so anything mounted or written under / at a
+# non-standard path needs a home in the image. /data is the mount point for the LV of the same
+# name; without it Anaconda crashes after it has already partitioned the disk. /opt/cni is
+# where CRI-O (at startup) and Cilium (its CNI plugin) write; files/usr/lib/tmpfiles.d/cni.conf
+# creates the writable directory behind the link.
+mkdir /data
+ln -s /var/opt/cni /opt/cni
 
 authselect select local --force
 
@@ -128,6 +148,10 @@ authselect select local --force
 
 # Headless server: nothing should ever suspend it.
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+
+# No systemd-oomd: it kills whole units under memory pressure, and k0s and CRI-O are units like
+# any other. The kubelet evicts pods instead. Masked because Fedora's presets enable both.
+systemctl mask systemd-oomd.service systemd-oomd.socket
 
 systemctl enable \
   crio.service \
@@ -141,7 +165,6 @@ systemctl enable \
   power-tuning.service \
   thermald.service \
   nvme-health.timer \
-  systemd-oomd.service \
   fstrim.timer \
   dropbear.service
 
@@ -160,5 +183,6 @@ rm /var/{log,cache,lib}/* -rf
 rm -rf /run/* 2>/dev/null || true
 
 # Run the bootc linter to avoid encountering certain bugs and maintain content quality.
-# Place this as the final command.
-bootc container lint
+# Place this as the final command. Warnings are fatal: a lint that fires here fails the build
+# instead of surfacing on the host later.
+bootc container lint --fatal-warnings
