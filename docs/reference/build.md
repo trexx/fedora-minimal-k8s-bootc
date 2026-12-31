@@ -47,6 +47,18 @@ No check starts the image.
 GitHub often starts the daily run several hours late. It turns off scheduled runs in a public
 repository after 60 days without activity.
 
+## Wiki workflow
+
+`.github/workflows/wiki.yml` runs when `docs/` changes:
+
+| Trigger | Generates the pages | Publishes the wiki |
+|---|---|---|
+| Pull request | yes | no |
+| Merge to `main` | yes | yes |
+| Started by hand | yes | yes |
+
+Each publish overwrites the whole wiki, so edits made there are lost.
+
 ## Renovate
 
 `.github/renovate.json` extends the shared settings in `trexx/actions`.
