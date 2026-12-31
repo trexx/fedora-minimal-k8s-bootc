@@ -28,8 +28,10 @@ permissions:
   contents: read
   packages: write
 
+# One build at a time for each branch. GitHub keeps only the newest waiting run of a group, so with
+# one group for everything a pull request could cancel the daily build.
 concurrency:
-  group: build-image
+  group: build-image-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
