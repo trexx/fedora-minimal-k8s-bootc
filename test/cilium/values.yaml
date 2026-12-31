@@ -1,0 +1,81 @@
+# The network settings of the server's own Cilium, which is not in this repository. Keep them the same.
+# vm.py adds devices and k8sServiceHost.
+cilium:
+  extraArgs:
+    - "--auto-create-cilium-node-resource=False"
+  kubeProxyReplacement: true
+  k8sServicePort: 6443
+  fragmentTracking: true
+  ipv4:
+    enabled: true
+  ipv6:
+    enabled: false
+  bpf:
+    datapathMode: netkit
+    enableTCX: true
+    masquerade: true
+    preallocateMaps: true
+    distributedLRU:
+      enabled: true
+    events:
+      drop:
+        enabled: false
+      policyVerdict:
+        enabled: false
+      trace:
+        enabled: false
+    monitorAggregation: maximum
+  hostFirewall:
+    enabled: false
+  pmtuDiscovery:
+    enabled: true
+  hubble:
+    enabled: false
+  authentication:
+    enabled: false
+  nat:
+    mapStatsInterval: 0s
+  ipam:
+    mode: "kubernetes"
+  k8s:
+    requireIPv4PodCIDR: true
+  l2NeighDiscovery:
+    enabled: false
+  l7Proxy: false
+  enableIPv6Masquerade: false
+  routingMode: native
+  bpfClockProbe: true
+  ipv4NativeRoutingCIDR: 10.244.0.0/24
+  installNoConntrackIptablesRules: true
+  nodePort:
+    enableHealthCheck: false
+  enableXTSocketFallback: false
+  healthChecking: false
+  endpointRoutes:
+    enabled: true
+  endpointHealthChecking:
+    enabled: false
+  k8sNetworkPolicy:
+    enabled: false
+  bandwidthManager:
+    enabled: true
+    bbr: true
+  dnsProxy:
+    enableTransparentMode: false
+  cni:
+    logFile: ''
+  operator:
+    replicas: 1
+  daemon:
+    enableSourceIPVerification: false
+  disableEnvoyVersionCheck: true
+  synchronizeK8sNodes: false
+  enableLBIPAM: false
+  tls:
+    secretSync:
+      enabled: false
+  pprof:
+    enabled: false
+  configDriftDetection:
+    enabled: false
+    driftChecker: false

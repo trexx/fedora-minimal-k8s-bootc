@@ -1,5 +1,6 @@
 #!/usr/bin/bash
 # Adds tpm-lock.service to the initramfs.
+# shellcheck disable=SC2154  # dracut sets the variables
 
 check() {
     return 255
