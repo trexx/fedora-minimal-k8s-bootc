@@ -55,8 +55,8 @@ needs the real SSH key and produces a 2 GB file.
 ```
 /boot/efi   600M   plain
 /boot       1G     plain
-/           20G    plain, unencrypted: holds only the public OS image
 LUKS2 container, one passphrase -> VG "fedora"
+  /         20G    the OS image and /etc
   /var      200G   container storage, /var/lib/k0s (etcd), journal
   /data     rest   host-provisioned PVC storage
 ```
@@ -69,9 +69,9 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
 
 ## First boot
 
-1. The LUKS passphrase is asked on the console after the initramfs, by systemd, before `/var` mounts.
-   Nothing else starts until it is entered. `tpm-unlock.service` then enrols the TPM, and later boots
-   unlock by themselves. Remove the installer's USB stick first: it can change what GRUB measures.
+1. The initramfs asks for the LUKS passphrase on the console, with the UK keyboard layout.
+   `tpm-unlock.service` then enrols the TPM, and later boots unlock by themselves. Remove the
+   installer's USB stick first: it can change what GRUB measures.
 2. SSH in as root with the key from the kickstart (dropbear, port 22).
 3. Install Cilium (kube-proxy replacement mode; there is no kube-proxy) and CoreDNS. The admin
    kubeconfig is `/var/lib/k0s/pki/admin.conf`.
@@ -92,6 +92,10 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
   that too, so upgrades, rollbacks and kernel argument changes do not ask for the passphrase. A BIOS
   update, a Secure Boot change or a new GRUB configuration can. Enter it once, and the TPM is enrolled
   again. `journalctl -u tpm-unlock` shows what happened.
+  If it asks and you do not know why, find out first: someone may have changed the boot files.
+- The initramfs halts instead of opening a rescue shell, which could ask the TPM for the key. To
+  recover, edit the boot entry in GRUB and add `rd.shell=1 SYSTEMD_SULOGIN_FORCE=1` for a shell, or
+  `skip_tpm_lock` to skip the disk checks. Both then need the passphrase.
 - k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged
   automatically. If k0s moved to a new etcd, the build fails until `ETCD_VERSION`/`ETCD_SHA256` match
   what `k0s version --all` reports (checksums from etcd's `SHA256SUMS`).
@@ -107,9 +111,7 @@ Deliberate trade-offs, each documented where it is made:
   Network policy is Cilium's job.
 - `container_use_devices` is on, giving containers broad device access; needed for the Zigbee serial
   device (`selinux-booleans.service`).
-- `/` and therefore `/etc` are unencrypted, so nothing secret belongs in `/etc`. The dropbear host
-  keys are in `/var/lib/dropbear`; everything else secret is in `/var` or `/data`, both encrypted.
 - The TPM unlocks the disk without the passphrase if the bootloader, Secure Boot settings, boot options,
-  kernel and initramfs are the expected ones (PCRs 4, 7, 8 and 9). This does not cover the files on `/`:
-  someone with the server in hand can change those from another system, and the TPM still unlocks the
-  disk. The passphrase alone would prevent that, at the cost of typing it at every boot.
+  kernel and initramfs are the expected ones (PCRs 4, 7, 8 and 9). The initramfs then locks the TPM
+  until the next boot (PCR 11), and the server halts if `/`, `/var` or `/data` is not on the encrypted
+  disk. This does not protect against attacks on the running server, its memory or its firmware.

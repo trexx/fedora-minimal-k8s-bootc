@@ -1,0 +1,21 @@
+# Runs in the initramfs, once the disk is unlocked and / is mounted, and before anything on it
+# runs. The TPM only releases the disk key while PCR 11 is zero, so changing PCR 11 keeps the key
+# from everything that starts later in this boot.
+[Unit]
+Description=Lock the TPM and check that / is on the encrypted disk
+DefaultDependencies=no
+# Only for installs with an encrypted /; older ones start as before.
+ConditionKernelCommandLine=rd.luks.uuid
+# For recovery. Adding it to the command line makes the TPM refuse, so it needs the passphrase.
+ConditionKernelCommandLine=!skip_tpm_lock
+Requires=sysroot.mount
+After=sysroot.mount
+Before=ostree-prepare-root.service initrd-root-fs.target
+OnFailure=emergency.target
+OnFailureJobMode=replace-irreversibly
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/tpm-lock
+StandardError=journal+console

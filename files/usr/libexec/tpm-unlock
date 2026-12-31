@@ -7,6 +7,7 @@
 #   PCR 7  the Secure Boot settings
 #   PCR 8  GRUB's commands, including the kernel command line
 #   PCR 9  the files GRUB read, including the initramfs
+#   PCR 11 zero, until tpm-lock.service in the initramfs has unlocked the disk and changes it
 # Anything else, such as an edited boot entry, gets the passphrase prompt.
 #
 # An upgrade changes 4, 8 and 9, so "stop" calculates what the next boot will measure and enrols
@@ -37,7 +38,8 @@ efi_sha() {
 enrol() {
   local pcrs=$1
   shift
-  systemd-cryptenroll "$disk" --unlock-key-file="$key" --tpm2-device=auto --tpm2-pcrs="$pcrs" "$@"
+  systemd-cryptenroll "$disk" --unlock-key-file="$key" --tpm2-device=auto \
+    --tpm2-pcrs="$pcrs+11:sha256=$zero" "$@"
 }
 
 # What this boot measured into PCRs 4, 8 and 9: PCR, checksum, event type, text.
@@ -125,7 +127,6 @@ start() {
 
   # Removes the other TPM slots, but leaves this one alone if it already exists.
   enrol 4+7+8+9 --wipe-slot=tpm2
-  grep -q 'tpm2-device=' /etc/crypttab || sed -i -E '/^[^#]/s/^(\S+\s+\S+\s+\S+\s+)(\S+)/\1\2,tpm2-device=auto/' /etc/crypttab
 }
 
 stop() {

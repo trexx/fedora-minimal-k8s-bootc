@@ -1,0 +1,14 @@
+# For the encrypted /. The TPM covers the kernel command line, so changing any of these there makes
+# it ask for the passphrase.
+kargs = [
+  # Try the TPM before asking for the passphrase. The initramfs does not read /etc/crypttab.
+  "rd.luks.options=tpm2-device=auto,discard",
+  # Halt when the initramfs fails. A rescue shell there could ask the TPM for the disk key.
+  "rd.shell=0",
+  "rd.emergency=halt",
+  # Three ways to feed the boot something the TPM does not measure: partitions that systemd mounts
+  # by type, settings in the firmware's SMBIOS tables, and a hibernation image.
+  "systemd.gpt_auto=0",
+  "systemd.import_credentials=no",
+  "noresume",
+]

@@ -2,6 +2,8 @@
 Description=Let the TPM unlock the encrypted disk
 Documentation=man:systemd-cryptenroll(1)
 ConditionSecurity=tpm2
+# Without an encrypted / the TPM would not protect anything.
+ConditionKernelCommandLine=rd.luks.uuid
 ConditionPathExists=/etc/crypttab
 DefaultDependencies=no
 RequiresMountsFor=/boot /boot/efi /var/lib

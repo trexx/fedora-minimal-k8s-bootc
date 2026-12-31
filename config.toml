@@ -38,16 +38,13 @@ network --hostname=snake
 # No "firewall" line: firewalld is not in the minimal manifest, so there is nothing to
 # disable. No "services" line either -- every unit this host needs is enabled in the image.
 
-# Storage: / is a plain partition outside LUKS. It holds only the OS image, which is a public
-# container, and encrypting it would buy nothing without measured boot (the ESP and /boot are
-# open either way). One LUKS2 container holds the VG, so /var and /data are both encrypted
-# behind a single unlock. /etc is on / and so is not encrypted: keep secrets out of it. The
-# dropbear host keys are in /var/lib/dropbear for that reason.
+# Storage: one LUKS2 container holds /, /var and /data, so there is one passphrase. Only /boot and
+# /boot/efi are outside it. / holds nothing secret, but it is encrypted because the TPM unlocks the
+# disk by itself: otherwise someone with the server in hand could add a program to /etc, and it
+# would run with everything unlocked.
 #
-# Because / needs neither LVM nor LUKS, the stock initramfs boots it unmodified. The container
-# is unlocked by systemd in the real root (Anaconda writes /etc/crypttab), which is also where
-# the passphrase prompt appears: on the console, after the kernel and initramfs messages. From the
-# second boot the TPM answers it (tpm-unlock.service).
+# The initramfs asks for the passphrase on the first boot, and tpm-unlock.service enrols the TPM
+# for the boots after that.
 #
 #   /      20G  -- ostree keeps the current and previous deployment plus staging space
 #   /var  200G  -- container graphroot, /var/lib/k0s (etcd), journal
@@ -60,10 +57,10 @@ clearpart --all --initlabel --drives=nvme0n1
 
 part /boot/efi --fstype=efi --ondisk=nvme0n1 --size=600 --fsoptions="umask=0077,shortname=winnt"
 part /boot --fstype=xfs --ondisk=nvme0n1 --size=1024
-part / --fstype=xfs --ondisk=nvme0n1 --size=20480
 part pv.01 --fstype=lvmpv --ondisk=nvme0n1 --size=1 --grow --encrypted --luks-version=luks2
 
 volgroup fedora pv.01
+logvol / --vgname=fedora --name=root --fstype=xfs --size=20480
 logvol /var --vgname=fedora --name=var --fstype=xfs --size=204800
 logvol /data --vgname=fedora --name=data --fstype=xfs --size=1 --grow
 
