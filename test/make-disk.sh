@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Makes the disks for vm.py. build.sh runs this as root, in a container of the image to install.
+#
+#   make-disk.sh encrypted  FILE KEY PASSPHRASE   the layout in config.toml
+#   make-disk.sh plain-root FILE KEY PASSPHRASE   the layout before / was encrypted
+#   make-disk.sh fake       FILE KEY PASSPHRASE   not a system: a / with the same name as the real one
+#
+# This is not the real installer, which takes far longer to build. The volumes are smaller, and
+# the boot messages and the passphrase prompt also go to the serial port.
+set -euo pipefail
+
+layout=$1 file=$2 key=$3 passphrase=$4
+target=/target
+# The host has the only udev, and it does not know about this container.
+export DM_DISABLE_UDEV=1
+
+loop=
+luks=
+# The volume group gets its real name last, in case the host has a "fedora" of its own.
+vg=test-$$
+
+close() {
+  umount "$target-var" 2> /dev/null || true
+  umount -R "$target" 2> /dev/null || true
+  # The host may still be looking at the new devices.
+  for _ in {1..20}; do
+    [ -z "$luks" ] || [ ! -e "/dev/mapper/$luks" ] || {
+      vgchange -qq -an --devices "/dev/mapper/$luks" || true
+      cryptsetup close "$luks" 2> /dev/null || { sleep 0.5; continue; }
+    }
+    return 0
+  done
+  echo "cannot close $luks" >&2
+  return 1
+}
+cleanup() {
+  close || true
+  [ -z "$loop" ] || losetup -d "$loop"
+}
+trap cleanup EXIT
+
+rm -f "$file"
+if [ "$layout" = fake ]; then
+  truncate -s 1G "$file"
+  loop=$(losetup -f --show "$file")
+  vgcreate -qq --devices "$loop" "$vg" "$loop"
+  lvcreate -qq -y --devices "$loop" -l 100%FREE -n root "$vg"
+  mkfs.xfs -q "/dev/$vg/root"
+  vgchange -qq -an --devices "$loop" "$vg"
+  vgrename -qq --devices "$loop" "$vg" fedora
+  exit
+fi
+
+truncate -s 40G "$file"
+root_partition=
+[ "$layout" = encrypted ] || root_partition='size=12G, type=L'
+# bootc also installs GRUB for a BIOS, in the 1 MB partition.
+sfdisk -q "$file" <<S
+label: gpt
+size=600M, type=U
+size=1G, type=L
+size=1M, type=21686148-6449-6E6F-744E-656564454649
+$root_partition
+type=CA7D7CCB-63ED-4C53-861C-1742536059CC
+S
+loop=$(losetup -fP --show "$file")
+efi=${loop}p1 boot=${loop}p2 crypt=${loop}p4
+[ "$layout" = encrypted ] || crypt=${loop}p5
+
+printf %s "$passphrase" | cryptsetup luksFormat -q --type luks2 "$crypt" -
+uuid=$(cryptsetup luksUUID "$crypt")
+luks=luks-$uuid
+printf %s "$passphrase" | cryptsetup open "$crypt" "$luks" -
+
+lvm() { command lvm "$1" -qq --devices "/dev/mapper/$luks" "${@:2}"; }
+lvm vgcreate "$vg" "/dev/mapper/$luks"
+[ "$layout" != encrypted ] || lvm lvcreate -y -L 12G -n root "$vg"
+lvm lvcreate -y -L 16G -n var "$vg"
+lvm lvcreate -y -l 100%FREE -n data "$vg"
+
+if [ "$layout" = encrypted ]; then
+  root=/dev/$vg/root
+  # The real installer uses the ID of the file system. With the name, a fake disk always gets
+  # in first, because the real one has to be unlocked.
+  options=(--root-mount-spec /dev/mapper/fedora-root --karg "rd.luks.uuid=$luks" --karg rd.lvm.lv=fedora/root)
+else
+  root=${loop}p4
+fi
+mkfs.vfat -F 32 "$efi" > /dev/null
+for device in "$boot" "$root" "/dev/$vg/var" "/dev/$vg/data"; do mkfs.xfs -q "$device"; done
+[ "$layout" = encrypted ] || options=(--root-mount-spec "UUID=$(blkid -s UUID -o value "$root")")
+
+mkdir -p "$target"
+mount "$root" "$target"
+mkdir "$target/boot"
+mount "$boot" "$target/boot"
+mkdir "$target/boot/efi"
+mount "$efi" "$target/boot/efi"
+boot_uuid=$(blkid -s UUID -o value "$boot")
+# --generic-image also keeps bootc from adding a boot entry to the firmware of this computer.
+bootc install to-filesystem --generic-image --skip-fetch-check --skip-finalize \
+  --root-ssh-authorized-keys "$key" --boot-mount-spec "UUID=$boot_uuid" "${options[@]}" \
+  --karg console=tty0 --karg console=ttyS0 "$target"
+
+# What the installer does after bootc: move /var to its own volume, and write the settings that
+# belong to this server. Copying passwd first gives the new files its SELinux label.
+stateroot=$target/ostree/deploy/default
+etc=$(echo "$stateroot"/deploy/*.0/etc)
+mkdir -p "$target-var"
+mount "/dev/$vg/var" "$target-var"
+cp -a "$stateroot/var/." "$target-var/"
+chcon --reference="$stateroot/var" "$target-var"
+umount "$target-var"
+for f in fstab crypttab hostname; do cp -a "$etc/passwd" "$etc/$f"; done
+cat > "$etc/fstab" <<F
+UUID=$boot_uuid /boot xfs defaults 0 0
+UUID=$(blkid -s UUID -o value "$efi") /boot/efi vfat umask=0077,shortname=winnt 0 2
+/dev/mapper/fedora-var /var xfs defaults 0 0
+/dev/mapper/fedora-data /data xfs defaults 0 0
+F
+echo "$luks UUID=$uuid none discard" > "$etc/crypttab"
+echo snake > "$etc/hostname"
+
+umount -R "$target"
+lvm vgchange -an "$vg"
+lvm vgrename "$vg" fedora
+close

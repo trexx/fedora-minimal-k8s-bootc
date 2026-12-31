@@ -1,9 +1,10 @@
 name: Build image
 
 # Builds the bootc image exactly the way build.sh does locally, so CI and hand builds cannot
-# drift. Pull requests build, lint and rechunk but never push. Merges to main and the daily
-# schedule publish :chunked, the tag the installed host upgrades from, so "bootc upgrade" on
-# the host keeps receiving Fedora updates without anyone running a build by hand.
+# drift. Pull requests build and test but never push. Merges to main and the daily schedule
+# publish :chunked, the tag the installed host upgrades from, so "bootc upgrade" on the host
+# keeps receiving Fedora updates without anyone running a build by hand. If a test fails, nothing
+# is published.
 #
 # Publishing needs the ghcr.io package to grant this repository write access (package
 # settings, "Manage Actions access"); until then the push step fails with 403 and everything
@@ -16,6 +17,12 @@ on:
   schedule:
     - cron: '40 12 * * *'   # daily; Fedora usually replaces the base image around 11:30 UTC
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        # For when the published image itself is what makes the upgrade test fail.
+        description: Publish without testing in virtual machines
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,25 +53,18 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
+      - name: Check scripts and settings
+        run: ./build.sh check
+
       - name: Build image (bootc lint runs as its last step)
         run: ./build.sh build
 
-      - name: Smoke test
-        # bootc must run, and everything shipped from files/ must be root-owned: the build
-        # copies the tree with --no-preserve=ownership, and this catches a regression of that.
-        run: |
-          image="${IMAGE:-ghcr.io/trexx/fedora-minimal-bootc}:latest"
-          sudo podman run --rm "$image" bootc --version
-          paths=$(cd files && find . -type f | sed 's|^\.||')
-          bad=$(sudo podman run --rm "$image" stat -c '%u:%g %n' $paths | grep -v '^0:0 ' || true)
-          if [ -n "$bad" ]; then
-            echo "files not owned by root:root in the image:" >&2
-            echo "$bad" >&2
-            exit 1
-          fi
-
       - name: Rechunk
         run: ./build.sh rechunk
+
+      - name: Test in virtual machines
+        if: ${{ !inputs.skip_tests }}
+        run: ./build.sh test
 
       - name: Push :chunked
         if: github.event_name != 'pull_request'
