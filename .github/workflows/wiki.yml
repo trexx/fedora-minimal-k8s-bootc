@@ -1,0 +1,39 @@
+name: Wiki
+
+# Publishes docs/ as the repository's wiki, which is overwritten every time. A pull request only
+# generates the pages, so a broken link (a warning) or two pages with the same title (a failure)
+# shows up there.
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', '.github/workflows/wiki.yml']
+  pull_request:
+    paths: ['docs/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+jobs:
+  check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: trexx/actions/.github/actions/checkout@main
+      - uses: trexx/actions/.github/actions/publish-wiki@main
+        with:
+          dry_run: 'true'
+
+  publish:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    # One at a time, so that an older push cannot overwrite a newer one.
+    concurrency:
+      group: wiki
+    steps:
+      - uses: trexx/actions/.github/actions/checkout@main
+      - uses: trexx/actions/.github/actions/publish-wiki@main
