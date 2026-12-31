@@ -46,7 +46,8 @@ network --hostname=snake
 #
 # Because / needs neither LVM nor LUKS, the stock initramfs boots it unmodified. The container
 # is unlocked by systemd in the real root (Anaconda writes /etc/crypttab), which is also where
-# the passphrase prompt appears: on the console, after the kernel and initramfs messages.
+# the passphrase prompt appears: on the console, after the kernel and initramfs messages. From the
+# second boot the TPM answers it (tpm-unlock.service).
 #
 #   /      20G  -- ostree keeps the current and previous deployment plus staging space
 #   /var  200G  -- container graphroot, /var/lib/k0s (etcd), journal

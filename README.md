@@ -17,8 +17,8 @@ Most of the reasoning lives as comments next to the thing it explains. This file
   top after first boot, not by k0s. See [`files/etc/k0s/k0s.yaml`](files/etc/k0s/k0s.yaml) and
   [`k0scontroller.service`](files/usr/lib/systemd/system/k0scontroller.service).
 - Host services in `files/usr/lib/systemd/system/`: weekly etcd defrag, daily NVMe health check,
-  boot-time power tuning (replaces TLP), SELinux booleans for device access, and a one-time `/data`
-  relabel.
+  boot-time power tuning (replaces TLP), SELinux booleans for device access, a one-time `/data`
+  relabel, and unlocking the disk with the TPM.
 - Hardware assumptions: a single NVMe disk, Intel CPU and iGPU, a Nuvoton sensor chip, a Sonoff Zigbee
   dongle (exposed as `/dev/zigbee`) and a NanoKVM for the console. The hardware-specific bits are in
   `files/etc/modules-load.d/`, `files/usr/lib/udev/rules.d/` and `files/usr/libexec/power-tuning`.
@@ -70,7 +70,8 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
 ## First boot
 
 1. The LUKS passphrase is asked on the console after the initramfs, by systemd, before `/var` mounts.
-   Nothing else starts until it is entered.
+   Nothing else starts until it is entered. `tpm-unlock.service` then enrols the TPM, and later boots
+   unlock by themselves. Remove the installer's USB stick first: it can change what GRUB measures.
 2. SSH in as root with the key from the kickstart (dropbear, port 22).
 3. Install Cilium (kube-proxy replacement mode; there is no kube-proxy) and CoreDNS. The admin
    kubeconfig is `/var/lib/k0s/pki/admin.conf`.
@@ -87,6 +88,10 @@ Test a new ISO in a UEFI VM with a virtual NVMe disk before reinstalling the rea
   one and prints its digest. Renovate offers a new Fedora version only once
   that version is released: it first raises the `allowedVersions` cap in `.github/renovate.json`, then
   opens a PR for the image, which is merged by hand.
+- Disk unlock: `tpm-unlock.service` calculates at shutdown what the next boot will measure and enrols
+  that too, so upgrades, rollbacks and kernel argument changes do not ask for the passphrase. A BIOS
+  update, a Secure Boot change or a new GRUB configuration can. Enter it once, and the TPM is enrolled
+  again. `journalctl -u tpm-unlock` shows what happened.
 - k0s: Renovate opens a PR that updates `K0S_VERSION`/`K0S_SHA256` in `customize.sh`; it is never merged
   automatically. If k0s moved to a new etcd, the build fails until `ETCD_VERSION`/`ETCD_SHA256` match
   what `k0s version --all` reports (checksums from etcd's `SHA256SUMS`).
@@ -104,5 +109,7 @@ Deliberate trade-offs, each documented where it is made:
   device (`selinux-booleans.service`).
 - `/` and therefore `/etc` are unencrypted, so nothing secret belongs in `/etc`. The dropbear host
   keys are in `/var/lib/dropbear`; everything else secret is in `/var` or `/data`, both encrypted.
-- Every boot needs the passphrase at the console. TPM2 auto-unlock is a possible later step and needs
-  no initramfs work, since the unlock happens in the real root.
+- The TPM unlocks the disk without the passphrase if the bootloader, Secure Boot settings, boot options,
+  kernel and initramfs are the expected ones (PCRs 4, 7, 8 and 9). This does not cover the files on `/`:
+  someone with the server in hand can change those from another system, and the TPM still unlocks the
+  disk. The passphrase alone would prevent that, at the cost of typing it at every boot.

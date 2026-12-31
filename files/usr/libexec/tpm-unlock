@@ -1,0 +1,155 @@
+#!/usr/bin/bash
+# Lets the TPM unlock the encrypted disk, so the server starts without anyone typing the
+# passphrase. The passphrase keeps working. tpm-unlock.service runs this at boot and shutdown.
+#
+# The TPM releases its key only if the boot measured the same values as were enrolled:
+#   PCR 4  shim, GRUB and the kernel
+#   PCR 7  the Secure Boot settings
+#   PCR 8  GRUB's commands, including the kernel command line
+#   PCR 9  the files GRUB read, including the initramfs
+# Anything else, such as an edited boot entry, gets the passphrase prompt.
+#
+# An upgrade changes 4, 8 and 9, so "stop" calculates what the next boot will measure and enrols
+# that as well. If the calculation is ever wrong, the next boot asks for the passphrase once and
+# "start" enrols the values it finds.
+set -euo pipefail
+
+state=/var/lib/tpm-unlock
+# A random key in its own LUKS slot, for changing the enrolment without the passphrase. It is on
+# the encrypted disk itself, so it is only readable once that is unlocked.
+key=$state/key
+eventlog=/sys/kernel/security/tpm0/binary_bios_measurements
+entries=/boot/loader/entries
+zero=$(printf '0%.0s' {1..64})
+
+die() { echo "$*" >&2; exit 1; }
+pcr() { tr '[:upper:]' '[:lower:]' < "/sys/class/tpm/tpm0/pcr-sha256/$1"; }
+sha() { sha256sum | cut -c1-64; }
+unhex() { basenc --base16 -d <<< "${1^^}"; }
+field() { sed -n "s/^$1  *//p" "$2"; }
+
+# The checksum the firmware measures for an EFI program leaves out its signature.
+efi_sha() {
+  /usr/lib/systemd/systemd-pcrlock lock-pe "$1" --pcrlock=- | tr -d ' \n\t' \
+    | grep -oP '"hashAlg":"sha256","digest":"\K[0-9a-f]{64}' | head -n 1
+}
+
+enrol() {
+  local pcrs=$1
+  shift
+  systemd-cryptenroll "$disk" --unlock-key-file="$key" --tpm2-device=auto --tpm2-pcrs="$pcrs" "$@"
+}
+
+# What this boot measured into PCRs 4, 8 and 9: PCR, checksum, event type, text.
+measured() {
+  tpm2_eventlog "$eventlog" 2> /dev/null | awk '
+    function flush() { if (p == 4 || p == 8 || p == 9) print p "\t" d "\t" t "\t" s }
+    /^- EventNum:/   { flush(); p = d = t = s = "" }
+    /^  PCRIndex:/   { p = $2 }
+    /^  EventType:/  { t = $2 }
+    / AlgorithmId:/  { a = $3 }
+    /^    Digest:/ && a == "sha256" { d = $2; gsub(/"/, "", d) }
+    /^    String:/   { s = $0; sub(/^ *String: "/, "", s); sub(/(\\0)?"$/, "", s) }
+    END              { flush() }'
+}
+
+# Reads lines of "PCR checksum" and prints the value PCR $1 ends up with.
+replay() {
+  local value=$zero p d
+  while read -r p d _; do
+    [ "$p" = "$1" ] && value=$({ unhex "$value"; unhex "$d"; } | sha)
+  done
+  echo "$value"
+}
+
+# This boot's measurements with everything that will differ next time replaced.
+predict() {
+  local log=$1 entry linux initrd options booted grub old_linux old_initrd apps n=0 seen='' f p d t s
+  # GRUB boots the entry with the highest version.
+  entry=$(for f in "$entries"/*.conf; do echo "$(field version "$f") $f"; done | sort -rn | sed -n '1s/^[^ ]* //p')
+  linux=$(field linux "$entry") initrd=$(field initrd "$entry") options=$(field options "$entry")
+
+  booted=$(sed -n 's/^.*\tgrub_cmd: linux //p' "$log")
+  grub="${booted%%")"*})"                    # GRUB's name for /boot: (hd0,gpt2)
+  old_linux=${booted#*")"} old_linux=${old_linux%% *}
+  old_initrd=$(sed -n 's/^.*\tgrub_cmd: initrd ([^)]*)//p' "$log")
+  [ -n "$old_linux" ] && [ -n "$old_initrd" ] || die "unexpected boot measurements"
+  apps=$(grep -c EV_EFI_BOOT_SERVICES_APPLICATION "$log")
+
+  while IFS=$'\t' read -r p d t s; do
+    case "$p:$t:$s" in
+      4:EV_EFI_BOOT_SERVICES_APPLICATION:*)
+        # The last three are shim, GRUB and the kernel.
+        n=$((n + 1))
+        case $((apps - n)) in
+          2) d=$(efi_sha /boot/efi/EFI/fedora/shimx64.efi) ;;
+          1) d=$(efi_sha /boot/efi/EFI/fedora/grubx64.efi) ;;
+          0) d=$(efi_sha "/boot$linux") ;;
+        esac ;;
+      "8:"*":grub_cmd: linux "*)  d=$(printf %s "linux $grub$linux $options" | sha) ;;
+      "8:"*":kernel_cmdline: "*)  d=$(printf %s "$grub$linux $options" | sha) ;;
+      "8:"*":grub_cmd: initrd "*) d=$(printf %s "initrd $grub$initrd" | sha) ;;
+      "9:"*"/loader/entries/"*)
+        # All entries are read, in directory order.
+        [ -z "$seen" ] || continue
+        seen=1
+        ls -U "$entries" | while read -r f; do echo "9 $(sha < "$entries/$f")"; done
+        continue ;;
+      "9:"*":$grub$old_linux")  d=$(sha < "/boot$linux") ;;
+      "9:"*":$grub$old_initrd") d=$(sha < "/boot$initrd") ;;
+      "9:"*":$grub"*)
+        # GRUB's own configuration decides which commands run, so a new one cannot be predicted.
+        [ "$(sha < "/boot${s#*")"}")" = "$d" ] || die "${s#*")"} has changed" ;;
+    esac
+    echo "$p $d"
+  done < "$log"
+}
+
+start() {
+  local passphrase
+  [ "$(pcr 8)" != "$zero" ] || die "the firmware does not measure the boot into the TPM"
+
+  if ! cryptsetup open --test-passphrase --key-file "$key" "$disk" 2> /dev/null; then
+    install -d -m 0700 "$state"
+    (umask 077; head -c 64 /dev/urandom > "$key.new")
+    # systemd keeps the passphrase typed at boot for a few minutes. From a terminal this asks.
+    while IFS= read -r passphrase; do
+      if printf %s "$passphrase" | cryptsetup luksAddKey --key-file=- \
+          --pbkdf pbkdf2 --pbkdf-force-iterations 1000 "$disk" "$key.new" 2> /dev/null; then
+        mv "$key.new" "$key"
+        break
+      fi
+    done < <(systemd-ask-password --keyname=cryptsetup --accept-cached --multiple --timeout=60 "Disk passphrase:")
+    [ -e "$key" ] && [ ! -e "$key.new" ] || die "no passphrase; run '$0 start' to enrol the TPM"
+  fi
+
+  # Removes the other TPM slots, but leaves this one alone if it already exists.
+  enrol 4+7+8+9 --wipe-slot=tpm2
+  grep -q 'tpm2-device=' /etc/crypttab || sed -i -E '/^[^#]/s/^(\S+\s+\S+\s+\S+\s+)(\S+)/\1\2,tpm2-device=auto/' /etc/crypttab
+}
+
+stop() {
+  local p
+  [ -e "$key" ] || exit 0
+  tmp=$(mktemp -d /run/tpm-unlock.XXXXXX)
+  trap 'rm -rf "$tmp"' EXIT
+  measured > "$tmp/now"
+  for p in 4 8 9; do
+    [ "$(cut -f 1,2 "$tmp/now" | replay $p)" = "$(pcr $p)" ] || die "PCR $p does not match the event log"
+  done
+  predict "$tmp/now" > "$tmp/next"
+  for p in 4 8 9; do replay $p < "$tmp/next" > "$tmp/$p"; done
+  if [ "$(cat "$tmp"/{4,8,9})" = "$(pcr 4; pcr 8; pcr 9)" ]; then
+    echo "the next boot measures the same as this one"
+  else
+    enrol "4:sha256=$(< "$tmp/4")+7+8:sha256=$(< "$tmp/8")+9:sha256=$(< "$tmp/9")"
+  fi
+}
+
+read -r _ source _ < <(grep -E '^[^#[:space:]]' /etc/crypttab) || die "no encrypted disk in /etc/crypttab"
+disk=$(blkid -U "${source#UUID=}")
+
+case "${1:-}" in
+  start | stop) "$1" ;;
+  *) die "usage: $0 start|stop" ;;
+esac

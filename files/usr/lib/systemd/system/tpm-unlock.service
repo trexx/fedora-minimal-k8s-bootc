@@ -1,0 +1,24 @@
+[Unit]
+Description=Let the TPM unlock the encrypted disk
+Documentation=man:systemd-cryptenroll(1)
+ConditionSecurity=tpm2
+ConditionPathExists=/etc/crypttab
+DefaultDependencies=no
+RequiresMountsFor=/boot /boot/efi /var/lib
+After=local-fs.target systemd-journal-flush.service
+# Units stop in the reverse order, so this puts "stop" after ostree has written the boot entry of
+# an upgrade, and before the disks are unmounted.
+Before=ostree-finalize-staged.service final.target
+Conflicts=final.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Needed to read the passphrase that was typed at boot.
+KeyringMode=shared
+ExecStart=/usr/libexec/tpm-unlock start
+ExecStop=/usr/libexec/tpm-unlock stop
+TimeoutStopSec=1min
+
+[Install]
+WantedBy=multi-user.target

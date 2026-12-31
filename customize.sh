@@ -68,6 +68,8 @@ echo "$k8s_stream" > /etc/dnf/vars/k8s_stream
 # lvm2 and cryptsetup serve the real root, not the initramfs: / is a plain partition (see the
 # kickstart in config.toml), while /var and /data are LVs inside a LUKS2 container that
 # systemd-cryptsetup unlocks and lvm2's udev rules activate after switch-root.
+#
+# tpm2-tools reads the boot measurements for tpm-unlock.service.
 dnf --setopt=install_weak_deps=False -y install \
   curl \
   vim-minimal \
@@ -83,6 +85,7 @@ dnf --setopt=install_weak_deps=False -y install \
   policycoreutils \
   lvm2 \
   cryptsetup \
+  tpm2-tools \
   tar \
   tzdata \
   glibc-langpack-en \
@@ -159,6 +162,7 @@ systemctl enable \
   etcd-defrag.timer \
   data-relabel.service \
   selinux-booleans.service \
+  tpm-unlock.service \
   systemd-networkd.service \
   systemd-resolved.service \
   systemd-timesyncd.service \
