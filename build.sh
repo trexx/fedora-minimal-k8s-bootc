@@ -4,7 +4,7 @@
 #   ./build.sh check     check the scripts and settings, in seconds and without the image
 #   ./build.sh build     build the image from the Containerfile; bootc lint runs as its last step
 #   ./build.sh rechunk   re-layer :latest into :chunked for efficient bootc upgrades
-#   ./build.sh test      start :chunked in virtual machines: unlocking, upgrades and attacks.
+#   ./build.sh test      start :chunked in virtual machines: unlocking, upgrades, attacks, Cilium.
 #                        Needs /dev/kvm, 3 GB of free memory and 15 GB of disk space. Names after
 #                        "test" run only those tests, such as "./build.sh test upgrade"
 #   ./build.sh push      push :chunked, the tag the installed host upgrades from

@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.request
 from pathlib import Path
 
 WORK = Path(sys.argv[1])
@@ -89,7 +90,8 @@ class Machine:
             "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0",
             "-chardev", f"socket,id=serial,path={self.dir}/serial.sock,server=on,wait=off",
             "-serial", "chardev:serial",
-            "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{self.port}-:22",
+            "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{self.port}-:22,"
+                    f"hostfwd=tcp:127.0.0.1:{self.port + 100}-:80",
             "-device", "virtio-rng-pci",
         ]
         for i, (name, disk_format, file) in enumerate(drives):
@@ -155,6 +157,16 @@ class Machine:
             check(result.returncode == 0, f"{command!r} failed: {result.stdout.strip()[-800:]}")
         return result.stdout.strip()
 
+    def ssh_until(self, command, end):
+        """Repeats a command until it succeeds."""
+        while True:
+            try:
+                return self.ssh(command)
+            except Failed:
+                if time.monotonic() > end:
+                    raise
+            time.sleep(3)
+
     def wait_until_up(self, passphrase=False, timeout=240):
         """Waits until the system has started. Fails if the disk needs the passphrase and that is
         not expected, or the other way around."""
@@ -195,7 +207,8 @@ class Machine:
         check(not failed, f"failed units: {failed}")
         check(self.ssh("getenforce") == "Enforcing", "SELinux is not enforcing")
         self.ssh("systemctl is-active crio k0scontroller")
-        self.ssh("for i in $(seq 90); do k0s kubectl get --raw /readyz && exit; sleep 2; done 2>&1; exit 1")
+        # Without a network plugin the node never becomes ready, but the kubelet does register it.
+        self.ssh_until("k0s kubectl get --raw /readyz && k0s kubectl get node snake", time.monotonic() + 240)
 
         used = self.ssh("cat /proc/cmdline").split()
         files = self.ssh("cd /usr/lib/bootc/kargs.d; for f in *.toml; do cat $f; echo '#next'; done")
@@ -325,6 +338,48 @@ def foreign_data(machine):
     machine.wait_for(HALTED, 120)  # the message stays up for a minute first
 
 
+def cilium(machine):
+    """Pods get a network from the server's Cilium settings, which depend on the kernel more than
+    anything else here. Also after a restart."""
+    machine.power_on()
+    machine.wait_until_up()
+    machine.healthy()
+
+    device = machine.ssh("cd /sys/class/net; ls -d e*")
+    chart = machine.dir / "cilium"
+    shutil.copytree(Path(__file__).parent / "cilium", chart)
+    for wait in 10, 30, 60, None:  # the download is not what is being tested
+        download = subprocess.run(["helm", "dependency", "update", chart], capture_output=True, text=True)
+        if download.returncode == 0 or not wait:
+            break
+        time.sleep(wait)
+    check(download.returncode == 0, f"cannot download Cilium: {download.stderr}")
+    manifest = machine.dir / "cilium.yaml"
+    with open(manifest, "w") as f:
+        subprocess.run(["helm", "template", "cilium", chart, "--namespace", "kube-system",
+                        "--set", f"cilium.devices={device}",
+                        "--set", "cilium.k8sServiceHost=10.0.2.15"],  # what QEMU gives every machine
+                       stdout=f, check=True)
+    for file in manifest, chart / "apps.yaml":
+        with open(file) as f:
+            machine.ssh("k0s kubectl apply --server-side -f - 2>&1", stdin=f)
+
+    for timeout in 900, 300:  # the first time includes downloading the images
+        end = time.monotonic() + timeout
+        in_pod = "k0s kubectl exec client -- curl -sSf --max-time 5"
+        web = "$(k0s kubectl get pod web -o jsonpath={.status.podIP})"
+        machine.ssh_until(f"{in_pod} http://{web}:8080/hostname", end)
+        machine.ssh_until(f"{in_pod} http://web/hostname", end)
+        machine.ssh_until(f"{in_pod} -o /dev/null https://quay.io", end)
+        # From outside, through a port of the server.
+        with urllib.request.urlopen(f"http://127.0.0.1:{machine.port + 100}/hostname", timeout=10) as answer:
+            check(answer.read() == b"web", "a pod cannot be reached from outside")
+        machine.healthy()
+        if timeout == 900:
+            machine.restart()
+            machine.wait_until_up()
+
+
 def run(test, **options):
     began = time.monotonic()
     error = None
@@ -356,6 +411,7 @@ def main():
         changed_options: {},
         fake_root: {"extra_disk": WORK / "fake.raw"},
         foreign_data: {"extra_disk": empty},
+        cilium: {},
     }
     if wanted := sys.argv[2:]:
         first = {t: o for t, o in first.items() if t.__name__ in wanted}
@@ -383,4 +439,5 @@ def main():
     sys.exit(not good)
 
 
-main()
+if __name__ == "__main__":
+    main()

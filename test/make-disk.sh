@@ -16,25 +16,26 @@ export DM_DISABLE_UDEV=1
 
 loop=
 luks=
+pv=       # what the volume group is on
 # The volume group gets its real name last, in case the host has a "fedora" of its own.
 vg=test-$$
 
-close() {
-  umount "$target-var" 2> /dev/null || true
-  umount -R "$target" 2> /dev/null || true
-  # The host may still be looking at the new devices.
+lvm() { command lvm "$1" --devices "$pv" "${@:2}"; }
+
+# The host notices new devices too, and may still be looking at them.
+patiently() {
   for _ in {1..20}; do
-    [ -z "$luks" ] || [ ! -e "/dev/mapper/$luks" ] || {
-      vgchange -qq -an --devices "/dev/mapper/$luks" || true
-      cryptsetup close "$luks" 2> /dev/null || { sleep 0.5; continue; }
-    }
-    return 0
+    "$@" && return
+    sleep 0.5
   done
-  echo "cannot close $luks" >&2
   return 1
 }
+
 cleanup() {
-  close || true
+  umount "$target-var" 2> /dev/null || true
+  umount -R "$target" 2> /dev/null || true
+  [ -z "$pv" ] || patiently lvm vgchange -an || true
+  [ -z "$luks" ] || [ ! -e "/dev/mapper/$luks" ] || patiently cryptsetup close "$luks" || true
   [ -z "$loop" ] || losetup -d "$loop"
 }
 trap cleanup EXIT
@@ -43,11 +44,12 @@ rm -f "$file"
 if [ "$layout" = fake ]; then
   truncate -s 1G "$file"
   loop=$(losetup -f --show "$file")
-  vgcreate -qq --devices "$loop" "$vg" "$loop"
-  lvcreate -qq -y --devices "$loop" -l 100%FREE -n root "$vg"
+  pv=$loop
+  patiently lvm vgcreate "$vg" "$pv"
+  lvm lvcreate -y -l 100%FREE -n root "$vg"
   mkfs.xfs -q "/dev/$vg/root"
-  vgchange -qq -an --devices "$loop" "$vg"
-  vgrename -qq --devices "$loop" "$vg" fedora
+  patiently lvm vgchange -an "$vg"
+  patiently lvm vgrename "$vg" fedora
   exit
 fi
 
@@ -72,8 +74,8 @@ uuid=$(cryptsetup luksUUID "$crypt")
 luks=luks-$uuid
 printf %s "$passphrase" | cryptsetup open "$crypt" "$luks" -
 
-lvm() { command lvm "$1" -qq --devices "/dev/mapper/$luks" "${@:2}"; }
-lvm vgcreate "$vg" "/dev/mapper/$luks"
+pv=/dev/mapper/$luks
+patiently lvm vgcreate "$vg" "$pv"
 [ "$layout" != encrypted ] || lvm lvcreate -y -L 12G -n root "$vg"
 lvm lvcreate -y -L 16G -n var "$vg"
 lvm lvcreate -y -l 100%FREE -n data "$vg"
@@ -122,6 +124,7 @@ echo "$luks UUID=$uuid none discard" > "$etc/crypttab"
 echo snake > "$etc/hostname"
 
 umount -R "$target"
-lvm vgchange -an "$vg"
-lvm vgrename "$vg" fedora
-close
+patiently lvm vgchange -an "$vg"
+patiently lvm vgrename "$vg" fedora
+patiently cryptsetup close "$luks"
+pv='' luks=''

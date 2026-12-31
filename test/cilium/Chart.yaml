@@ -1,0 +1,8 @@
+# Names the Cilium version for the test in vm.py. A chart, because Renovate updates those by itself.
+apiVersion: v2
+name: cilium-test
+version: 0.0.0
+dependencies:
+  - name: cilium
+    version: 1.20.6
+    repository: https://helm.cilium.io
