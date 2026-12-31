@@ -88,11 +88,17 @@ retry() {
   return 1
 }
 
-# make_disk IMAGE LAYOUT FILE  Installs IMAGE on a disk for the tests.
+# make_disk IMAGE LAYOUT FILE GROUP  Installs IMAGE on a disk for the tests, in volume group GROUP.
 make_disk() {
   sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
     -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v ./test:/test:ro -v ./output/test:/work \
-    "$1" bash /test/make-disk.sh "$2" "/work/$3" /work/key.pub "$(< output/test/passphrase)"
+    "$1" bash /test/make-disk.sh "$2" "/work/$3" "$4" /work/key.pub "$(< output/test/passphrase)"
+}
+
+# A disk, and one that pretends to be it.
+make_disk_and_fake() {
+  make_disk "${IMAGE}:chunked" encrypted encrypted.raw test_new
+  make_disk "${IMAGE}:chunked" fake fake.raw test_new
 }
 
 # The images that the tests upgrade to.
@@ -125,10 +131,9 @@ vm_tests() {
 
   ssh-keygen -q -t ed25519 -N '' -C test -f "$dir/key"
   printf %s 'throwaway"4821' > "$dir/passphrase"
-  make_disk "${IMAGE}:chunked" encrypted encrypted.raw &> "$dir/make-encrypted.log" & jobs+=($!)
-  make_disk "${IMAGE}:chunked" plain-root plain-root.raw &> "$dir/make-plain-root.log" & jobs+=($!)
-  make_disk "$published" encrypted published.raw &> "$dir/make-published.log" & jobs+=($!)
-  make_disk "${IMAGE}:chunked" fake fake.raw &> "$dir/make-fake.log" & jobs+=($!)
+  make_disk_and_fake &> "$dir/make-encrypted.log" & jobs+=($!)
+  make_disk "${IMAGE}:chunked" plain-root plain-root.raw test_plain &> "$dir/make-plain-root.log" & jobs+=($!)
+  make_disk "$published" encrypted published.raw test_published &> "$dir/make-published.log" & jobs+=($!)
   make_archives &> "$dir/make-archives.log" & jobs+=($!)
   for job in "${jobs[@]}"; do wait "$job" || failed=1; done
   [ -z "$failed" ] || { tail -n 30 "$dir"/make-*.log >&2; return 1; }

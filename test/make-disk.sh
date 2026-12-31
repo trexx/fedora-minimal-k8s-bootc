@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Makes the disks for vm.py. build.sh runs this as root, in a container of the image to install.
 #
-#   make-disk.sh encrypted  FILE KEY PASSPHRASE   the layout in config.toml
-#   make-disk.sh plain-root FILE KEY PASSPHRASE   the layout before / was encrypted
-#   make-disk.sh fake       FILE KEY PASSPHRASE   not a system: a / with the same name as the real one
+#   make-disk.sh LAYOUT FILE GROUP KEY PASSPHRASE
+#
+#   encrypted    the layout in config.toml
+#   plain-root   the layout before / was encrypted
+#   fake         not a system, only a / with the name that it has in volume group GROUP
 #
 # This is not the real installer, which takes far longer to build. The volumes are smaller, and
 # the boot messages and the passphrase prompt also go to the serial port.
+#
+# The host notices the new disks and may activate their volume groups. So each disk has its own
+# GROUP, and a fake disk can only be made once the disk it imitates is finished.
 set -euo pipefail
 
-layout=$1 file=$2 key=$3 passphrase=$4
+layout=$1 file=$2 vg=$3 key=$4 passphrase=$5
 target=/target
 # The host has the only udev, and it does not know about this container.
 export DM_DISABLE_UDEV=1
@@ -17,26 +22,28 @@ export DM_DISABLE_UDEV=1
 loop=
 luks=
 pv=       # what the volume group is on
-# The volume group gets its real name last, in case the host has a "fedora" of its own.
-vg=test-$$
 
 lvm() { command lvm "$1" --devices "$pv" "${@:2}"; }
 
-# The host notices new devices too, and may still be looking at them.
-patiently() {
-  for _ in {1..20}; do
-    "$@" && return
-    sleep 0.5
-  done
-  return 1
+release() {
+  if mountpoint -q "$target-var"; then umount "$target-var" || return; fi
+  if mountpoint -q "$target"; then umount -R "$target" || return; fi
+  if [ -n "$pv" ]; then lvm vgchange -an || return; fi
+  if [ -n "$luks" ] && [ -e "/dev/mapper/$luks" ]; then cryptsetup close "$luks" || return; fi
 }
 
 cleanup() {
-  umount "$target-var" 2> /dev/null || true
-  umount -R "$target" 2> /dev/null || true
-  [ -z "$pv" ] || patiently lvm vgchange -an || true
-  [ -z "$luks" ] || [ ! -e "/dev/mapper/$luks" ] || patiently cryptsetup close "$luks" || true
-  [ -z "$loop" ] || losetup -d "$loop"
+  local status=$?
+  # The host may still be using a volume it has just noticed.
+  for _ in {1..20}; do
+    if release; then
+      [ -z "$loop" ] || losetup -d "$loop"
+      exit "$status"
+    fi
+    sleep 0.5
+  done
+  echo "cannot release $file" >&2
+  exit 1
 }
 trap cleanup EXIT
 
@@ -45,11 +52,9 @@ if [ "$layout" = fake ]; then
   truncate -s 1G "$file"
   loop=$(losetup -f --show "$file")
   pv=$loop
-  patiently lvm vgcreate "$vg" "$pv"
+  lvm vgcreate "$vg" "$pv"
   lvm lvcreate -y -l 100%FREE -n root "$vg"
   mkfs.xfs -q "/dev/$vg/root"
-  patiently lvm vgchange -an "$vg"
-  patiently lvm vgrename "$vg" fedora
   exit
 fi
 
@@ -75,7 +80,7 @@ luks=luks-$uuid
 printf %s "$passphrase" | cryptsetup open "$crypt" "$luks" -
 
 pv=/dev/mapper/$luks
-patiently lvm vgcreate "$vg" "$pv"
+lvm vgcreate "$vg" "$pv"
 [ "$layout" != encrypted ] || lvm lvcreate -y -L 12G -n root "$vg"
 lvm lvcreate -y -L 16G -n var "$vg"
 lvm lvcreate -y -l 100%FREE -n data "$vg"
@@ -84,7 +89,7 @@ if [ "$layout" = encrypted ]; then
   root=/dev/$vg/root
   # The real installer uses the ID of the file system. With the name, a fake disk always gets
   # in first, because the real one has to be unlocked.
-  options=(--root-mount-spec /dev/mapper/fedora-root --karg "rd.luks.uuid=$luks" --karg rd.lvm.lv=fedora/root)
+  options=(--root-mount-spec "/dev/mapper/$vg-root" --karg "rd.luks.uuid=$luks" --karg "rd.lvm.lv=$vg/root")
 else
   root=${loop}p4
 fi
@@ -117,14 +122,8 @@ for f in fstab crypttab hostname; do cp -a "$etc/passwd" "$etc/$f"; done
 cat > "$etc/fstab" <<F
 UUID=$boot_uuid /boot xfs defaults 0 0
 UUID=$(blkid -s UUID -o value "$efi") /boot/efi vfat umask=0077,shortname=winnt 0 2
-/dev/mapper/fedora-var /var xfs defaults 0 0
-/dev/mapper/fedora-data /data xfs defaults 0 0
+/dev/mapper/$vg-var /var xfs defaults 0 0
+/dev/mapper/$vg-data /data xfs defaults 0 0
 F
 echo "$luks UUID=$uuid none discard" > "$etc/crypttab"
 echo snake > "$etc/hostname"
-
-umount -R "$target"
-patiently lvm vgchange -an "$vg"
-patiently lvm vgrename "$vg" fedora
-patiently cryptsetup close "$luks"
-pv='' luks=''

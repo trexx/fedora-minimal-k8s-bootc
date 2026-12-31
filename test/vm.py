@@ -332,7 +332,7 @@ def foreign_data(machine):
     machine.power_on()
     machine.wait_until_up()
     disk = "/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_TEST1"
-    machine.ssh(f"mkfs.xfs -q {disk} && sed -i 's#^/dev/mapper/fedora-data#{disk}#' /etc/fstab")
+    machine.ssh(f"mkfs.xfs -q {disk} && sed -i 's#^/dev/mapper/[^ ]*-data#{disk}#' /etc/fstab")
     machine.restart()
     machine.wait_for("/data is not on the encrypted disk", 120)
     machine.wait_for(HALTED, 120)  # the message stays up for a minute first
