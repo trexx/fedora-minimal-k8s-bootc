@@ -42,6 +42,18 @@ enrol() {
     --tpm2-pcrs="$pcrs+11:sha256=$zero" "$@"
 }
 
+# False if the boot options were edited in GRUB. Such an edit is for one boot, to repair something,
+# and enrolling it would let anyone who repeats the edit past the passphrase.
+from_boot_entry() {
+  local entry booted options
+  read -ra booted < /proc/cmdline
+  for entry in "$entries"/*.conf; do
+    read -ra options <<< "$(field options "$entry")"
+    [ "${booted[*]:1}" != "${options[*]}" ] || return 0      # the first word is BOOT_IMAGE=
+  done
+  return 1
+}
+
 # What this boot measured into PCRs 4, 8 and 9: PCR, checksum, event type, text.
 measured() {
   tpm2_eventlog "$eventlog" 2> /dev/null | awk '
@@ -110,6 +122,10 @@ predict() {
 start() {
   local passphrase
   [ "$(pcr 8)" != "$zero" ] || die "the firmware does not measure the boot into the TPM"
+  if ! from_boot_entry; then
+    echo "the boot options were edited for this boot, so they are not enrolled"
+    return
+  fi
 
   if ! cryptsetup open --test-passphrase --key-file "$key" "$disk" 2> /dev/null; then
     install -d -m 0700 "$state"
