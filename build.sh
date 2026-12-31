@@ -76,6 +76,18 @@ image_checks() {
   sudo podman run --rm "${IMAGE}:chunked" systemd-analyze verify --man=no "${units[@]}"
 }
 
+# For downloads. ghcr.io sometimes answers that a layer does not exist when it does, and podman does
+# not try again after that. It does keep the layers it already has.
+retry() {
+  local try
+  for try in {1..10}; do
+    "$@" && return
+    echo "attempt ${try} failed: $*" >&2
+    sleep 10
+  done
+  return 1
+}
+
 # make_disk IMAGE LAYOUT FILE  Installs IMAGE on a disk for the tests.
 make_disk() {
   sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
@@ -107,9 +119,9 @@ vm_tests() {
   image_checks
 
   # By digest, because pulling the tag would replace the image under test.
-  published="$(sudo podman run --rm "${BASE}" skopeo inspect --format '{{.Digest}}' "docker://${PUBLISHED}")"
+  published="$(retry sudo podman run --rm "${BASE}" skopeo inspect --format '{{.Digest}}' "docker://${PUBLISHED}")"
   published="${PUBLISHED%:*}@${published}"
-  sudo podman pull -q "$published" > /dev/null
+  retry sudo podman pull -q "$published" > /dev/null
 
   ssh-keygen -q -t ed25519 -N '' -C test -f "$dir/key"
   printf %s 'throwaway"4821' > "$dir/passphrase"
