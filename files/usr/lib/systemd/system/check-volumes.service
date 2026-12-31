@@ -1,0 +1,19 @@
+[Unit]
+Description=Check that /var and /data are on the encrypted disk
+DefaultDependencies=no
+ConditionKernelCommandLine=rd.luks.uuid
+ConditionKernelCommandLine=!skip_tpm_lock
+RequiresMountsFor=/var /data
+Before=local-fs.target
+FailureAction=halt-force
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Halting blanks the screen, so leave the message up for a minute. Nothing starts before
+# local-fs.target in the meantime.
+ExecStart=/usr/bin/bash -c '/usr/libexec/on-encrypted-disk /var /data || { sleep 60; exit 1; }'
+StandardError=journal+console
+
+[Install]
+RequiredBy=local-fs.target

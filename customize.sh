@@ -65,9 +65,10 @@ echo "$k8s_stream" > /etc/dnf/vars/k8s_stream
 # intel-gpu-firmware is for pods that use the iGPU through /dev/dri. The kernel ships the i915
 # driver but not the GuC, HuC and DMC firmware it loads.
 #
-# lvm2 and cryptsetup serve the real root, not the initramfs: / is a plain partition (see the
-# kickstart in config.toml), while /var and /data are LVs inside a LUKS2 container that
-# systemd-cryptsetup unlocks and lvm2's udev rules activate after switch-root.
+# lvm2 and cryptsetup are for the encrypted disk, which holds /, /var and /data (see the kickstart
+# in config.toml).
+#
+# tpm2-tools reads the boot measurements for tpm-unlock.service.
 dnf --setopt=install_weak_deps=False -y install \
   curl \
   vim-minimal \
@@ -83,6 +84,7 @@ dnf --setopt=install_weak_deps=False -y install \
   policycoreutils \
   lvm2 \
   cryptsetup \
+  tpm2-tools \
   tar \
   tzdata \
   glibc-langpack-en \
@@ -95,14 +97,6 @@ if [ "v${crio_version%.*}" != "$k8s_stream" ]; then
   echo "cri-o ${crio_version} does not match k0s ${K0S_VERSION}" >&2
   exit 1
 fi
-
-# No initramfs regeneration. The base image's initramfs carries no lvm module, but / is a
-# plain xfs partition (see the kickstart in config.toml), which it boots as-is; the LUKS
-# container holding /var and /data is unlocked by systemd-cryptsetup and activated by lvm2's
-# udev rules in the real root. Should / ever move back onto LVM or LUKS, dracut has to be
-# re-run here with "--add ostree --add lvm --add crypt" (bootc ships the image's initramfs
-# unchanged), and the result checked with lsinitrd, since dracut can drop a module and still
-# exit 0.
 
 # Fetch k0s and etcdctl into /usr/bin. The upstream installer drops them in /usr/local/bin,
 # which on bootc is a symlink to /var/usrlocal -- writable and persistent, but outside image
@@ -132,6 +126,18 @@ fi
 # plain "cp -a" would bake that into the image. Modes and timestamps are still preserved.
 cp -a --no-preserve=ownership /tmp/files/. /
 
+# Rebuild the initramfs so that it can start from the encrypted disk; the one in the base image has
+# no LVM. The settings are in files/usr/lib/dracut/. dracut can leave a module out and still exit
+# 0, so check that they are all in there.
+kernel_dir="$(echo /usr/lib/modules/*)"
+mkdir /var/roothome                         # /root links to it, and dracut copies /root
+dracut --force "$kernel_dir/initramfs.img" "${kernel_dir##*/}"
+rmdir /var/roothome
+modules="$(lsinitrd --mod "$kernel_dir/initramfs.img")"
+for module in ostree bootc crypt systemd-cryptsetup lvm tpm2-tss systemd-pcrextend tpm-lock; do
+  grep -qx "$module" <<< "$modules" || { echo "the initramfs has no $module module" >&2; exit 1; }
+done
+
 # The deployed root is read-only and immutable, so anything mounted or written under / at a
 # non-standard path needs a home in the image. /data is the mount point for the LV of the same
 # name; without it Anaconda crashes after it has already partitioned the disk. /opt/cni is
@@ -159,6 +165,8 @@ systemctl enable \
   etcd-defrag.timer \
   data-relabel.service \
   selinux-booleans.service \
+  tpm-unlock.service \
+  check-volumes.service \
   systemd-networkd.service \
   systemd-resolved.service \
   systemd-timesyncd.service \

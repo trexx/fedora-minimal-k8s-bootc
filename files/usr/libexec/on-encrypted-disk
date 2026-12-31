@@ -1,0 +1,27 @@
+#!/usr/bin/bash
+# on-encrypted-disk MOUNT...  Fails unless every MOUNT is a volume on the encrypted disk.
+#
+# The TPM checks how the server boots, not which disk the volumes come from. Without this,
+# someone could add a disk whose volumes have the same names, and the server would run their
+# files with the real disk unlocked. tpm-lock.service checks / in the initramfs, and
+# check-volumes.service checks the others.
+set -euo pipefail
+
+die() { echo "$*" >&2; exit 1; }
+
+# Set by the installer. The TPM covers the kernel command line.
+[[ $(< /proc/cmdline) =~ rd\.luks\.uuid=(luks-)?([0-9a-f-]+) ]] || die "no rd.luks.uuid on the kernel command line"
+luks=${BASH_REMATCH[2]//-/}
+
+for mount in "$@"; do
+  dev=
+  while read -r _ _ number _ where _; do
+    [ "$where" != "$mount" ] || dev=$number
+  done < /proc/self/mountinfo
+  [ -n "$dev" ] || die "$mount is not mounted"
+
+  # The devices the volume is made of: only the unlocked container.
+  parents=(/sys/dev/block/"$dev"/slaves/*)
+  parent=$(cat "${parents[0]}/dm/uuid" 2> /dev/null) || parent=
+  [[ ${#parents[@]} -eq 1 && $parent == "CRYPT-LUKS2-$luks-"* ]] || die "$mount is not on the encrypted disk"
+done
